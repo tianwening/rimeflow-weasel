@@ -31,6 +31,10 @@ Name "小狼毫 ${WEASEL_VERSION}"
 ; The file to write
 OutFile "archives\weasel-${PRODUCT_VERSION}-installer.exe"
 
+!ifdef RIMEFLOW_UNINSTALLER_SIGN_SCRIPT
+!uninstfinalize 'powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "${RIMEFLOW_UNINSTALLER_SIGN_SCRIPT}" "%1"' = 0
+!endif
+
 VIProductVersion "${WEASEL_VERSION}.${WEASEL_BUILD}"
 VIAddVersionKey /LANG=2052 "ProductName" "小狼毫"
 VIAddVersionKey /LANG=2052 "Comments" "Powered by RIME | 中州韻輸入法引擎"
@@ -167,12 +171,20 @@ uninst:
   IfFileExists $R1\data\*.* 0 call_uninstaller
   CreateDirectory $TEMP\weasel-backup
   CopyFiles $R1\data\*.* $TEMP\weasel-backup
+  ; Generated subdirectories are replaced by the new installer.
+  Delete "$TEMP\weasel-backup\preview\*.*"
+  RMDir "$TEMP\weasel-backup\preview"
+  Delete "$TEMP\weasel-backup\opencc\*.*"
+  RMDir "$TEMP\weasel-backup\opencc"
 
 call_uninstaller:
+  StrCmp $R1 "" cleanup_upgrade_registry
   ExecWait '"$R1\WeaselServer.exe" /quit'
+cleanup_upgrade_registry:
   ; Keep TSF profiles during upgrades so Windows does not add a default IME.
   ; Remove registry keys
-  DeleteRegKey HKLM SOFTWARE\Rime
+  DeleteRegKey HKLM SOFTWARE\Rime\Weasel
+  DeleteRegKey /ifempty HKLM SOFTWARE\Rime
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
   ; don't redirect on 64 bit system for auto run setting
   ${If} ${IsNativeARM64}
@@ -184,17 +196,25 @@ call_uninstaller:
   ; recover back to 32bit view
   SetRegView 32
   ; Remove files and uninstaller
+  StrCmp $R1 "" cleanup_upgrade_shortcuts
   Delete  "$R1\data\opencc\*.*"
+  Delete  "$R1\data\preview\*.*"
   Delete  "$R1\data\*.*"
   Delete  "$R1\*.*"
   RMDir   "$R1\data\opencc"
+  RMDir   "$R1\data\preview"
+  RMDir /r "$R1\data\lua"
+  RMDir /r "$R1\data\cn_dicts"
+  RMDir /r "$R1\data\en_dicts"
   RMDir   "$R1\data"
+  RMDir /r "$R1\licenses"
   RMDir   "$R1"
+  IfFileExists "$R1\*.*" 0 cleanup_upgrade_shortcuts
+  SetRebootFlag true
+cleanup_upgrade_shortcuts:
   SetShellVarContext all
   Delete  "$SMPROGRAMS\$(DISPLAYNAME)\*.*"
   RMDir  "$SMPROGRAMS\$(DISPLAYNAME)"
-  ; Prompt reboot
-  SetRebootFlag true
   Sleep 800
 
 done:
@@ -298,6 +318,17 @@ program_files:
   SetOutPath $INSTDIR\data\opencc
   File "data\opencc\*.json"
   File "data\opencc\*.ocd*"
+  File /nonfatal "data\opencc\*.txt"
+  ; rime-ice resource directories (present in RimeFlow builds)
+  SetOutPath $INSTDIR\data\lua
+  File /nonfatal /r "data\lua\*.*"
+  SetOutPath $INSTDIR\data\cn_dicts
+  File /nonfatal /r "data\cn_dicts\*.*"
+  SetOutPath $INSTDIR\data\en_dicts
+  File /nonfatal /r "data\en_dicts\*.*"
+  ; third-party notices and license metadata
+  SetOutPath $INSTDIR\licenses
+  File /nonfatal /r "licenses\*.*"
 
   SetOutPath $INSTDIR
 
@@ -319,6 +350,7 @@ program_files:
   WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayIcon" '"$INSTDIR\WeaselServer.exe"'
   WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayVersion" "${WEASEL_VERSION}.${WEASEL_BUILD}"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "${REG_UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "Publisher" "式恕堂"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "URLInfoAbout" "https://rime.im/"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "HelpLink" "https://rime.im/docs/"
@@ -356,10 +388,6 @@ program_files:
   WriteRegStr HKCU "Software\Rime\Weasel\Updates" "CheckForUpdates" "1"
   end:
 
-  ; Prompt reboot
-  StrCmp $0 "Upgrade" 0 +2
-  SetRebootFlag true
-
 SectionEnd
 
 ; Optional section (can be disabled by the user)
@@ -388,10 +416,11 @@ Section "Uninstall"
 
   ExecWait '"$INSTDIR\WeaselServer.exe" /quit'
 
-  ExecWait '"$INSTDIR\WeaselSetup.exe" /u'
+  ExecWait '"$INSTDIR\WeaselSetup.exe" /u' $R3
 
   ; Remove registry keys
-  DeleteRegKey HKLM SOFTWARE\Rime
+  DeleteRegKey HKLM SOFTWARE\Rime\Weasel
+  DeleteRegKey /ifempty HKLM SOFTWARE\Rime
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
   ; don't redirect on 64 bit system for auto run setting
   ${If} ${IsNativeARM64}
@@ -409,13 +438,21 @@ Section "Uninstall"
   Delete  "$INSTDIR\*.*"
   RMDir  "$INSTDIR\data\opencc"
   RMDir  "$INSTDIR\data\preview"
+  RMDir /r "$INSTDIR\data\lua"
+  RMDir /r "$INSTDIR\data\cn_dicts"
+  RMDir /r "$INSTDIR\data\en_dicts"
   RMDir  "$INSTDIR\data"
+  RMDir /r "$INSTDIR\licenses"
   RMDir  "$INSTDIR"
+  IfFileExists "$INSTDIR\*.*" 0 uninstall_files_clean
+  SetRebootFlag true
+  StrCpy $R3 1
+uninstall_files_clean:
   SetShellVarContext all
   Delete  "$SMPROGRAMS\$(DISPLAYNAME)\*.*"
   RMDir  "$SMPROGRAMS\$(DISPLAYNAME)"
 
-  ; Prompt reboot
-  SetRebootFlag true
+  StrCmp $R3 0 +2
+    SetErrorLevel $R3
 
 SectionEnd

@@ -179,6 +179,10 @@ if %build_weasel% == 1 (
 )
 if %build_data% == 1 call :build_data
 if %build_opencc% == 1 call :build_opencc_data
+if defined RIMEFLOW_RIME_ICE_DIR (
+  call :install_rime_ice
+  if errorlevel 1 goto error
+)
 
 if %build_weasel% == 0 goto end
 
@@ -282,6 +286,21 @@ rem build boost
     b2 %BJAM_OPTIONS_ARM64% stage %BOOST_COMPILED_LIBS%
     if errorlevel 1 goto error
   )
+  exit /b
+
+rem ---------------------------------------------------------------------------
+rem install pinned rime-ice resources into the staging data directory
+:install_rime_ice
+  if not exist "%RIMEFLOW_RIME_ICE_DIR%\rime_ice.schema.yaml" (
+    echo Error: RIMEFLOW_RIME_ICE_DIR does not contain rime_ice.schema.yaml.
+    exit /b 1
+  )
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass ^
+    -File "%WEASEL_ROOT%\scripts\install-rime-ice.ps1" ^
+    -Source "%RIMEFLOW_RIME_ICE_DIR%" ^
+    -Destination "%WEASEL_ROOT%\output\data" ^
+    -LicenseDestination "%WEASEL_ROOT%\output\licenses\rimeflow"
+  if errorlevel 1 exit /b 1
   exit /b
 
 rem ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@
 #include <winsparkle.h>
 
 #include "WeaselTrayIcon.h"
+#include "RimeFlowUpdate.h"
 
 namespace fs = std::filesystem;
 
@@ -37,6 +38,9 @@ class WeaselServerApp {
   }
 
   static bool check_update() {
+#ifdef RIMEFLOW_BUILD
+    return rimeflow::update::CheckForUpdates();
+#else
     // when checked manually, show testing versions too
     std::string feed_url = GetCustomResource("ManualUpdateFeedURL", "APPCAST");
     std::wstring channel{};
@@ -50,6 +54,7 @@ class WeaselServerApp {
     }
     win_sparkle_check_update_with_ui();
     return true;
+#endif
   }
 
   static fs::path install_dir() {

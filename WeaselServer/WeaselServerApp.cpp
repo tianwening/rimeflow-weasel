@@ -22,6 +22,13 @@ int WeaselServerApp::Run() {
   LOG(INFO) << "IPC server window started";
 
   // win_sparkle_set_appcast_url("http://localhost:8000/weasel/update/appcast.xml");
+#ifdef RIMEFLOW_BUILD
+  if (!rimeflow::update::ConfigureWinSparkle()) {
+    LOG(ERROR) << "failed to configure RimeFlow WinSparkle EdDSA key";
+  } else {
+    win_sparkle_init();
+  }
+#else
   win_sparkle_set_registry_path("Software\\Rime\\Weasel\\Updates");
   if (GetThreadUILanguage() ==
       MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL))
@@ -32,6 +39,7 @@ int WeaselServerApp::Run() {
   else
     win_sparkle_set_lang("en");
   win_sparkle_init();
+#endif
   LOG(INFO) << "creating candidate UI";
   if (!m_ui.Create(m_server.GetHWnd())) {
     LOG(ERROR) << "failed to create candidate UI";

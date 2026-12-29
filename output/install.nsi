@@ -18,6 +18,10 @@ Unicode true
 !define WEASEL_BUILD 0
 !endif
 
+!ifndef RIMEFLOW_BUILD
+!define RIMEFLOW_BUILD 0
+!endif
+
 !define WEASEL_ROOT $INSTDIR\weasel-${WEASEL_VERSION}
 !define REG_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
 
@@ -35,7 +39,11 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyleft RIME Developers"
 VIAddVersionKey /LANG=2052 "FileDescription" "小狼毫輸入法"
 VIAddVersionKey /LANG=2052 "FileVersion" "${WEASEL_VERSION}"
 
+!if ${RIMEFLOW_BUILD} == 1
+!define MUI_ICON ..\resource\rimeflow\weasel.ico
+!else
 !define MUI_ICON ..\resource\weasel.ico
+!endif
 SetCompressor /SOLID lzma
 
 

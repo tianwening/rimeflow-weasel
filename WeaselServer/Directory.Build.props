@@ -4,5 +4,8 @@
     <ClCompile>
       <PreprocessorDefinitions>RIMEFLOW_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
+    <ResourceCompile>
+      <PreprocessorDefinitions>RIMEFLOW_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ResourceCompile>
   </ItemDefinitionGroup>
 </Project>

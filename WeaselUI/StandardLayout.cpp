@@ -197,6 +197,8 @@ bool StandardLayout::IsInlinePreedit() const {
 }
 
 bool StandardLayout::ShouldDisplayStatusIcon() const {
+  if (_context.empty() && IsRimeFlowModeTip(_status.type))
+    return true;
   // rule 1. emphasis ascii mode
   // rule 2. show status icon when switching mode
   // rule 3. always show status icon with tips

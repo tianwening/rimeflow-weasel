@@ -147,7 +147,11 @@ struct Context {
   CandidateInfo cinfo;
 };
 // for icon type in tip
-enum IconType { SCHEMA, FULL_SHAPE };
+enum IconType { SCHEMA, FULL_SHAPE, RIMEFLOW_LANGUAGE_TIP, RIMEFLOW_WIDTH_TIP };
+
+constexpr bool IsRimeFlowModeTip(IconType type) {
+  return type == RIMEFLOW_LANGUAGE_TIP || type == RIMEFLOW_WIDTH_TIP;
+}
 // 由ime管理
 struct Status {
   Status()
@@ -183,7 +187,7 @@ struct Status {
   bool disabled;
   // 全角状态
   bool full_shape;
-  // 图标类型, schema/full_shape
+  // 候选窗和临时切换提示使用的图标类型
   IconType type;
 };
 

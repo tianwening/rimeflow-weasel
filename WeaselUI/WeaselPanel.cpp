@@ -1,6 +1,7 @@
 #include "WeaselPanel.h"
 #include "FullScreenLayout.h"
 #include "HorizontalLayout.h"
+#include "RimeFlowModeTip.h"
 #include "VHorizontalLayout.h"
 #include "VerticalLayout.h"
 #include <filesystem>
@@ -149,6 +150,8 @@ bool WeaselPanel::IsCountingDown() const {
 void WeaselPanel::ShowWindow(int nCmdShow) {
   if (IsLoaderLockHeld())
     return;
+  if (nCmdShow == SW_HIDE && IsRimeFlowModeTip(m_status.type))
+    m_status.type = SCHEMA;
   ::ShowWindow(m_hWnd, nCmdShow);
   if (m_pD2D) {
     if (nCmdShow != SW_HIDE) {
@@ -299,8 +302,9 @@ void WeaselPanel::_CreateLayout() {
 }
 
 void WeaselPanel::_UpdateHideCandidates() {
-  bool should_show_icon =
-      (m_status.ascii_mode || !m_status.composing || !m_ctx.aux.empty());
+  bool should_show_icon = IsRimeFlowModeTip(m_status.type) ||
+                          m_status.ascii_mode || !m_status.composing ||
+                          !m_ctx.aux.empty();
   m_candidateCount = MIN((int)m_ctx.cinfo.candies.size(), MAX_CANDIDATES_COUNT);
   // When candidate list vanishes, release sticky top/bottom placement state.
   if (m_lastCandidateCount > 0 && m_candidateCount == 0) {
@@ -499,33 +503,8 @@ void WeaselPanel::DoPaint() {
     if (m_candidateCount) {
       _DrawCandidates();
     }
-    if (m_layout->ShouldDisplayStatusIcon()) {
-      ComPtr<ID2D1Bitmap1> pBitmap;
-#define LOADICON(x, icon, id) LoadIconIfNeed(m_##x, m_style.##x, icon, id)
-      LOADICON(current_ascii_icon, m_iconAlpha, IDI_EN);
-      LOADICON(current_zhung_icon, m_iconEnabled, IDI_ZH);
-      LOADICON(current_full_icon, m_iconFull, IDI_FULL_SHAPE);
-      LOADICON(current_half_icon, m_iconHalf, IDI_HALF_SHAPE);
-#undef LOADICON
-
-      HICON& ico =
-          m_status.disabled ? m_iconDisabled
-          : m_status.ascii_mode
-              ? m_iconAlpha
-              : (m_status.type == SCHEMA
-                     ? m_iconEnabled
-                     : (m_status.full_shape ? m_iconFull : m_iconHalf));
-      HRESULT hrIcon = m_pD2D->GetCachedBmpFromIcon(ico, pBitmap);
-      // Draw the bitmap
-      if (SUCCEEDED(hrIcon) && pBitmap) {
-        auto iconRect = m_layout->GetStatusIconRect();
-        if (m_istorepos)
-          iconRect.OffsetRect(0, m_offsety_preedit);
-        D2D1_RECT_F iconRectf = D2D1::RectF(iconRect.left, iconRect.top,
-                                            iconRect.right, iconRect.bottom);
-        m_pD2D->dc->DrawBitmap(pBitmap.Get(), iconRectf);
-      }
-    }
+    if (m_layout->ShouldDisplayStatusIcon())
+      _DrawStatusIcon();
   }
 
   auto hrEnd = m_pD2D->dc->EndDraw();
@@ -547,6 +526,57 @@ void WeaselPanel::DoPaint() {
     DeviceResources::Get().Reset();
     m_pD2D->InitDirect2D();
   }
+}
+
+void WeaselPanel::_DrawStatusIcon() {
+  auto rect = m_layout->GetStatusIconRect();
+  if (m_istorepos)
+    rect.OffsetRect(0, m_offsety_preedit);
+  const auto bounds = D2D1::RectF(rect.left, rect.top, rect.right, rect.bottom);
+  const bool width_tip = m_status.type == RIMEFLOW_WIDTH_TIP;
+  const bool show_width_icon =
+      width_tip || (!m_status.ascii_mode && m_status.type == FULL_SHAPE);
+  const bool mode_enabled =
+      show_width_icon ? m_status.full_shape : m_status.ascii_mode;
+
+  if (!m_status.disabled && m_ctx.empty() && IsRimeFlowModeTip(m_status.type) &&
+      m_pD2D->d2Factory && m_pD2D->m_pWriteFactory) {
+    const auto& custom_icon =
+        width_tip ? (mode_enabled ? m_style.current_full_icon
+                                  : m_style.current_half_icon)
+                  : (mode_enabled ? m_style.current_ascii_icon
+                                  : m_style.current_zhung_icon);
+    if (custom_icon.empty()) {
+      const auto glyph = width_tip
+                             ? (mode_enabled ? RimeFlowModeGlyph::FullWidth
+                                             : RimeFlowModeGlyph::HalfWidth)
+                             : (mode_enabled ? RimeFlowModeGlyph::English
+                                             : RimeFlowModeGlyph::Chinese);
+      const auto scale = static_cast<float>(m_pD2D->m_dpiScaleLayout);
+      if (DrawRimeFlowModeTip(*m_pD2D->dc.Get(), *m_pD2D->d2Factory.Get(),
+                             *m_pD2D->m_pWriteFactory.Get(), *m_pD2D->m_pBrush.Get(),
+                             glyph, bounds, scale, IsUserDarkMode()))
+        return;
+    }
+  }
+
+  LoadIconIfNeed(m_current_ascii_icon, m_style.current_ascii_icon, m_iconAlpha,
+                 IDI_EN);
+  LoadIconIfNeed(m_current_zhung_icon, m_style.current_zhung_icon, m_iconEnabled,
+                 IDI_ZH);
+  LoadIconIfNeed(m_current_full_icon, m_style.current_full_icon, m_iconFull,
+                 IDI_FULL_SHAPE);
+  LoadIconIfNeed(m_current_half_icon, m_style.current_half_icon, m_iconHalf,
+                 IDI_HALF_SHAPE);
+
+  HICON icon = m_iconDisabled;
+  if (!m_status.disabled) {
+    icon = show_width_icon ? (mode_enabled ? m_iconFull : m_iconHalf)
+                           : (mode_enabled ? m_iconAlpha : m_iconEnabled);
+  }
+  ComPtr<ID2D1Bitmap1> bitmap;
+  if (SUCCEEDED(m_pD2D->GetCachedBmpFromIcon(icon, bitmap)) && bitmap)
+    m_pD2D->dc->DrawBitmap(bitmap.Get(), bounds);
 }
 
 bool WeaselPanel::_DrawPreedit(const Text& text, bool isPreedit) {

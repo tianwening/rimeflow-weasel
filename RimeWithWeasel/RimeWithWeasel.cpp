@@ -752,6 +752,9 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
   // show as auxiliary string
   std::wstring& tips(ctx.aux.str);
   bool show_icon = false;
+#ifdef RIMEFLOW_BUILD
+  IconType tip_type = SCHEMA;
+#endif
   if (m_message_type == "deploy") {
     if (m_message_value == "start")
       if (GetThreadUILanguage() == MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US))
@@ -778,16 +781,22 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
   } else if (m_message_type == "schema") {
     tips = /*L"【" + */ status.schema_name /* + L"】"*/;
   } else if (m_message_type == "option") {
-    status.type = SCHEMA;
-    if (m_message_value == "!ascii_mode") {
+    show_icon =
+        m_message_value == "ascii_mode" || m_message_value == "!ascii_mode";
+    const bool width_change =
+        m_message_value == "full_shape" || m_message_value == "!full_shape";
+#ifdef RIMEFLOW_BUILD
+    if (show_icon) {
+      tip_type = RIMEFLOW_LANGUAGE_TIP;
+    } else if (width_change) {
+      tip_type = RIMEFLOW_WIDTH_TIP;
       show_icon = true;
-    } else if (m_message_value == "ascii_mode") {
-      show_icon = true;
-    } else
+    }
+#else
+    status.type = width_change ? FULL_SHAPE : SCHEMA;
+#endif
+    if (!show_icon)
       tips = u8tow(m_message_label);
-
-    if (m_message_value == "full_shape" || m_message_value == "!full_shape")
-      status.type = FULL_SHAPE;
   }
   auto counter = m_ui->IsCountingDown();
   if (!show_icon && counter)
@@ -797,7 +806,13 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
   if ((!add_session && (foption != m_show_notifications.end() ||
                         falways != m_show_notifications.end())) ||
       m_message_type == "deploy") {
+#ifdef RIMEFLOW_BUILD
+    Status tip_status = status;
+    tip_status.type = tip_type;
+    m_ui->Update(ctx, tip_status);
+#else
     m_ui->Update(ctx, status);
+#endif
     // For icon-only notifications, status/context may be unchanged and Update()
     // can early-return; force a refresh before showing timeout tip.
     m_ui->Refresh();

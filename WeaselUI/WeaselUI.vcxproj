@@ -290,6 +290,7 @@
     <ClCompile Include="FullScreenLayout.cpp" />
     <ClCompile Include="HorizontalLayout.cpp" />
     <ClCompile Include="Layout.cpp" />
+    <ClCompile Include="RimeFlowModeTip.cpp" />
     <ClCompile Include="StandardLayout.cpp" />
     <ClCompile Include="VerticalLayout.cpp" />
     <ClCompile Include="VHorizontalLayout.cpp" />
@@ -301,6 +302,7 @@
     <ClInclude Include="FullScreenLayout.h" />
     <ClInclude Include="HorizontalLayout.h" />
     <ClInclude Include="Layout.h" />
+    <ClInclude Include="RimeFlowModeTip.h" />
     <ClInclude Include="StandardLayout.h" />
     <ClInclude Include="VerticalLayout.h" />
     <ClInclude Include="VHorizontalLayout.h" />

@@ -43,6 +43,7 @@ class WeaselPanel {
   void _CreateLayout();
   bool _DrawPreedit(const Text& text, bool isPreedit);
   bool _DrawCandidates();
+  void _DrawStatusIcon();
   bool _ResizeWindow();
   void _Reposition(bool adj = false);
   void _TextOut(CRect& rc,

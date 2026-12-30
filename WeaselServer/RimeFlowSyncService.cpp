@@ -229,6 +229,7 @@ bool SyncService::Start(const std::filesystem::path& dll_path,
     clipboard_thread_ = std::thread(&SyncService::ClipboardThreadMain, this);
   }
 
+  RequestOutboxFlush();
   Log("RimeFlow sync service started (core " + core_.core_version() + ")");
   return true;
 }
@@ -276,6 +277,23 @@ void SyncService::Stop() {
     }
     client_ = nullptr;
   }
+  {
+    std::lock_guard<std::mutex> lock(send_mutex_);
+    flush_requested_.store(false);
+    while (!send_queue_.empty()) {
+      SecureZeroMemory(send_queue_.front().data(),
+                       send_queue_.front().size());
+      send_queue_.pop_front();
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(clip_write_mutex_);
+    if (!pending_remote_write_.empty()) {
+      SecureZeroMemory(pending_remote_write_.data(),
+                       pending_remote_write_.size());
+      pending_remote_write_.clear();
+    }
+  }
 }
 
 bool SyncService::IsCoreLoaded() const {
@@ -310,6 +328,8 @@ SyncStatusSnapshot SyncService::GetStatus() {
   snap.peer_count = static_cast<size_t>(st->get_uint("peer_count", 0));
   snap.cursor = st->get_uint("cursor", 0);
   snap.group_epoch = st->get_uint("group_epoch", 1);
+  snap.pending_outbox_count =
+      static_cast<size_t>(st->get_uint("pending_outbox_count", 0));
   snap.fatal_auth_error = st->get_bool("fatal_auth_error", false);
   snap.sync_clipboard = st->get_bool("sync_clipboard", true);
   snap.auto_write = st->get_bool("auto_write", false);
@@ -379,6 +399,9 @@ void SyncService::TriggerReconnect() {
   }
   std::lock_guard<std::mutex> lock(ws_cv_mutex_);
   ws_cv_.notify_all();
+  std::lock_guard<std::mutex> send_lock(send_mutex_);
+  flush_requested_.store(true);
+  send_cv_.notify_one();
 }
 
 std::vector<ClipboardHistoryEntry> SyncService::GetClipboardHistory() {
@@ -387,13 +410,22 @@ std::vector<ClipboardHistoryEntry> SyncService::GetClipboardHistory() {
 }
 
 bool SyncService::CopyHistoryItemToClipboard(size_t index) {
-  std::string text;
+  ClipboardHistoryEntry entry;
   {
     std::lock_guard<std::mutex> lock(history_mutex_);
     if (index >= history_.size()) {
       return false;
     }
-    text = history_[index].text;
+    entry = history_[index];
+  }
+  return CopyHistoryEntryToClipboard(entry);
+}
+
+bool SyncService::CopyHistoryEntryToClipboard(
+    const ClipboardHistoryEntry& entry) {
+  const std::string& text = entry.text;
+  if (text.empty()) {
+    return false;
   }
   {
     std::lock_guard<std::mutex> lock(client_mutex_);
@@ -406,6 +438,55 @@ bool SyncService::CopyHistoryItemToClipboard(size_t index) {
     }
   }
   PostRemoteClipboardWrite(text);
+  return true;
+}
+
+bool SyncService::CopyTextToClipboardLocalOnly(const std::string& text) {
+  if (text.empty()) {
+    return false;
+  }
+  std::wstring wide = Utf8ToWide(text);
+  if (wide.empty()) {
+    return false;
+  }
+  bool opened = false;
+  for (int attempt = 0; attempt < 5; ++attempt) {
+    if (OpenClipboard(nullptr)) {
+      opened = true;
+      break;
+    }
+    Sleep(20);
+  }
+  if (!opened) {
+    return false;
+  }
+  if (!EmptyClipboard()) {
+    CloseClipboard();
+    return false;
+  }
+  const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+  HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+  if (!mem) {
+    CloseClipboard();
+    return false;
+  }
+  void* dst = GlobalLock(mem);
+  if (!dst) {
+    GlobalFree(mem);
+    CloseClipboard();
+    return false;
+  }
+  memcpy(dst, wide.c_str(), bytes);
+  GlobalUnlock(mem);
+  if (!SetClipboardData(CF_UNICODETEXT, mem)) {
+    GlobalFree(mem);
+    CloseClipboard();
+    return false;
+  }
+  CloseClipboard();
+  const DWORD seq = GetClipboardSequenceNumber();
+  last_remote_clipboard_seq_.store(seq);
+  last_seen_clipboard_seq_.store(seq);
   return true;
 }
 
@@ -463,9 +544,25 @@ void SyncService::EnqueueLocalClipboard(const std::string& text) {
   if (text.empty() || !running_.load()) {
     return;
   }
+  std::string error;
+  if (QueueClipboardSend(text, error)) {
+    RequestOutboxFlush();
+    return;
+  }
+  if (error != "no_active_peers") {
+    if (error != "not_configured" && error != "auth_revoked") {
+      SetLastError(error);
+      Log("RimeFlow clipboard queue failed: " + error);
+    }
+    return;
+  }
+  // A just-paired client may not have refreshed its peer list yet. Keep the
+  // clipboard text in memory only for this short retry path.
   {
     std::lock_guard<std::mutex> lock(send_mutex_);
     if (send_queue_.size() >= 8) {
+      SecureZeroMemory(send_queue_.front().data(),
+                       send_queue_.front().size());
       send_queue_.pop_front();
     }
     send_queue_.push_back(text);
@@ -473,13 +570,13 @@ void SyncService::EnqueueLocalClipboard(const std::string& text) {
   send_cv_.notify_one();
 }
 
-bool SyncService::SendClipboardNow(const std::string& text,
-                                   std::string& error_out) {
+bool SyncService::QueueClipboardSend(const std::string& text,
+                                     std::string& error_out) {
   if (text.empty()) {
     error_out = "empty_clipboard";
     return false;
   }
-  json::Value prepared;
+  json::Value queued;
   {
     std::lock_guard<std::mutex> lock(client_mutex_);
     if (!client_ || !core_.IsLoaded()) {
@@ -487,61 +584,153 @@ bool SyncService::SendClipboardNow(const std::string& text,
       return false;
     }
     if (!core_.TakeJson(
-            core_.client_prepare_clipboard_send(client_, text.c_str(),
-                                                NowUnixMs(), nullptr),
-            prepared, error_out)) {
-      if (error_out == "no_active_peers") {
-        // Refresh peers outside lock then retry once.
-      } else {
-        return false;
+            core_.client_queue_clipboard_send(client_, text.c_str(),
+                                              NowUnixMs(), nullptr),
+            queued, error_out)) {
+      return false;
+    }
+    const json::Value* items = queued.get("items");
+    if (items && items->is_array() && !items->as_array().empty()) {
+      if (!PersistStateLocked()) {
+        Log("RimeFlow outbox state could not be persisted");
       }
     }
   }
+  error_out.clear();
+  return true;
+}
 
-  if (error_out == "no_active_peers") {
+bool SyncService::SendClipboardNow(const std::string& text,
+                                   std::string& error_out) {
+  if (!QueueClipboardSend(text, error_out)) {
+    if (error_out != "no_active_peers") {
+      return false;
+    }
     std::string refresh_err;
-    if (RefreshDevices(refresh_err)) {
+    if (!RefreshDevices(refresh_err)) {
+      error_out = refresh_err.empty() ? error_out : refresh_err;
+      return false;
+    }
+    error_out.clear();
+    if (!QueueClipboardSend(text, error_out)) {
+      return false;
+    }
+  }
+  return FlushOutboxNow(error_out);
+}
+
+void SyncService::RequestOutboxFlush() {
+  flush_requested_.store(true);
+  std::lock_guard<std::mutex> lock(send_mutex_);
+  send_cv_.notify_one();
+}
+
+bool SyncService::FlushOutboxNow(std::string& error_out) {
+  std::lock_guard<std::mutex> lock(outbox_mutex_);
+  return FlushOutboxLocked(error_out);
+}
+
+bool SyncService::FlushOutboxLocked(std::string& error_out) {
+  error_out.clear();
+  json::Value prepared;
+  std::string prepare_error;
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      error_out = "core_not_loaded";
+      return false;
+    }
+    if (!core_.TakeJson(core_.client_prepare_outbox_flush(client_), prepared,
+                        prepare_error)) {
+      error_out = prepare_error;
+    }
+  }
+  if (!prepare_error.empty()) {
+    if (prepare_error != "not_configured") {
+      SetLastError(prepare_error);
+    }
+    if (prepare_error == "auth_revoked") {
+      TriggerReconnect();
+    }
+    return false;
+  }
+
+  const json::Value* items = prepared.get("items");
+  if (!items || !items->is_array() || items->as_array().empty()) {
+    return true;
+  }
+
+  bool had_permanent_failure = false;
+  std::string last_permanent_error;
+  for (const auto& item : items->as_array()) {
+    const std::string message_id = item.get_string("message_id");
+    const json::Value* request = item.get("request");
+    if (message_id.empty() || !request) {
+      error_out = "invalid_outbox_item";
+      return false;
+    }
+
+    HttpResponseData response;
+    std::string request_error;
+    if (!ExecutePreparedRequest(*request, response, request_error)) {
+      error_out = request_error;
+      SetLastError(error_out);
+      return false;
+    }
+
+    json::Value applied;
+    std::string apply_error;
+    bool revoked = false;
+    {
       std::lock_guard<std::mutex> lock(client_mutex_);
       if (!client_ || !core_.IsLoaded()) {
         error_out = "core_not_loaded";
         return false;
       }
-      error_out.clear();
       if (!core_.TakeJson(
-              core_.client_prepare_clipboard_send(client_, text.c_str(),
-                                                  NowUnixMs(), nullptr),
-              prepared, error_out)) {
-        return false;
+              core_.client_apply_outbox_response(
+                  client_, message_id.c_str(), response.status,
+                  response.body.c_str()),
+              applied, apply_error)) {
+        error_out = apply_error;
+        revoked = (apply_error == "auth_revoked");
       }
-    } else {
+      PersistStateLocked();
+    }
+    if (!apply_error.empty()) {
+      SetLastError(apply_error);
+      if (revoked) {
+        TriggerReconnect();
+      }
       return false;
     }
-  }
 
-  const json::Value* reqs = prepared.get("requests");
-  if (!reqs || !reqs->is_array()) {
-    return true;
-  }
-  if (reqs->as_array().empty()) {
-    // Suppressed by echo/debounce filter or sync disabled.
-    return true;
-  }
-
-  bool all_ok = true;
-  for (const auto& req : reqs->as_array()) {
-    HttpResponseData resp;
-    std::string req_err;
-    if (!ExecutePreparedRequest(req, resp, req_err)) {
-      error_out = req_err;
-      all_ok = false;
+    const json::Value* outcome = applied.get("outcome");
+    const bool retryable = outcome && outcome->get_bool("retryable", false);
+    const std::string code =
+        outcome ? outcome->get_string("error",
+                                      "http_" + std::to_string(response.status))
+                : "http_" + std::to_string(response.status);
+    if (response.status >= 200 && response.status < 300) {
+      SetLastError("");
       continue;
     }
-    if (resp.status < 200 || resp.status >= 300) {
-      error_out = "http_" + std::to_string(resp.status);
-      all_ok = false;
+    if (retryable) {
+      error_out = code;
+      SetLastError(error_out);
+      return false;
     }
+    had_permanent_failure = true;
+    last_permanent_error = code;
+    error_out = code;
+    SetLastError(error_out);
   }
-  return all_ok;
+  if (had_permanent_failure) {
+    error_out = last_permanent_error;
+    SetLastError(last_permanent_error);
+    return false;
+  }
+  return true;
 }
 
 bool SyncService::PullPendingNow(
@@ -1176,25 +1365,44 @@ bool SyncService::RevokeDevice(const std::string& target_device_id,
 void SyncService::SendWorkerLoop() {
   while (running_.load()) {
     std::string text;
+    bool flush_requested = false;
     {
       std::unique_lock<std::mutex> lock(send_mutex_);
-      send_cv_.wait(lock, [this] {
-        return !running_.load() || !send_queue_.empty();
+      const bool woke = send_cv_.wait_for(lock, std::chrono::seconds(15), [this] {
+        return !running_.load() || !send_queue_.empty() ||
+               flush_requested_.load();
       });
       if (!running_.load()) {
         break;
       }
-      text = std::move(send_queue_.front());
-      send_queue_.pop_front();
-    }
-    std::string err;
-    if (!SendClipboardNow(text, err) && err != "not_configured" &&
-        err != "no_active_peers") {
-      SetLastError(err);
-      Log("RimeFlow clipboard send failed: " + err);
+      if (!send_queue_.empty()) {
+        text = std::move(send_queue_.front());
+        send_queue_.pop_front();
+      }
+      flush_requested =
+          flush_requested_.exchange(false) || !woke;
     }
     if (!text.empty()) {
+      std::string err;
+      if (!SendClipboardNow(text, err) && err != "not_configured" &&
+          err != "no_active_peers" && err != "auth_revoked") {
+        SetLastError(err);
+        Log("RimeFlow clipboard send deferred: " + err);
+      }
       SecureZeroMemory(text.data(), text.size());
+      continue;
+    }
+    if (flush_requested) {
+      const SyncStatusSnapshot status = GetStatus();
+      if (status.core_loaded && status.pending_outbox_count > 0 &&
+          !status.fatal_auth_error) {
+        std::string err;
+        if (!FlushOutboxNow(err) && err != "not_configured" &&
+            err != "auth_revoked" && !err.empty()) {
+          SetLastError(err);
+          Log("RimeFlow outbox flush failed: " + err);
+        }
+      }
     }
   }
 }
@@ -1244,6 +1452,8 @@ void SyncService::WsWorkerLoop() {
       SetLastError("");
       if (!ws.SendText(hello_frame)) {
         connected = false;
+      } else {
+        RequestOutboxFlush();
       }
     } else {
       SetLastError("ws_connect_error_" + std::to_string(connect_err));

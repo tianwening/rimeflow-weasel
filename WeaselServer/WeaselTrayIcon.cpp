@@ -56,12 +56,27 @@ void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
   } else {
     statusLabel = english ? L"Status: Reconnecting" : L"状态：连接中 / 断开";
   }
+  if (status.pending_outbox_count > 0) {
+    statusLabel += L" · ";
+    statusLabel += std::to_wstring(status.pending_outbox_count);
+    statusLabel += english ? L" pending" : L" 条待发送";
+  }
 
   ::AppendMenuW(subMenu, MF_STRING | MF_GRAYED | MF_DISABLED,
                 ID_RIMEFLOW_SYNC_STATUS, statusLabel.c_str());
   ::AppendMenuW(subMenu, MF_SEPARATOR, 0, nullptr);
   const UINT toggleFlags =
       status.core_loaded ? MF_STRING : (MF_STRING | MF_GRAYED);
+  ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_ADD_DEVICE,
+                english ? L"Add device (create invitation)..."
+                        : L"添加设备（创建配对邀请）...");
+  ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_JOIN_DEVICE,
+                english ? L"Join with pairing link..."
+                        : L"通过配对链接加入...");
+  ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_SYNC_CENTER,
+                english ? L"Devices & clipboard history..."
+                        : L"设备与剪贴板历史...");
+  ::AppendMenuW(subMenu, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(
       subMenu,
       toggleFlags | (status.sync_clipboard ? MF_CHECKED : MF_UNCHECKED),

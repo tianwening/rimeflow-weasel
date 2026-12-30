@@ -2,6 +2,7 @@
 #include "WeaselServerApp.h"
 #ifdef RIMEFLOW_BUILD
 #include "RimeFlowTrayMenu.h"
+#include "RimeFlowSyncDialogs.h"
 #endif
 #include <filesystem>
 
@@ -143,6 +144,28 @@ void WeaselServerApp::SetupMenuHandlers() {
   });
   m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_RECONNECT, [this] {
     m_sync_service.TriggerReconnect();
+    return true;
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_ADD_DEVICE, [this] {
+    if (!m_sync_service.IsCoreLoaded()) {
+      return false;
+    }
+    RimeFlowSyncUi::ShowInviteDialog(m_sync_service, m_server.GetHWnd());
+    return true;
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_JOIN_DEVICE, [this] {
+    if (!m_sync_service.IsCoreLoaded()) {
+      return false;
+    }
+    RimeFlowSyncUi::ShowJoinDialog(m_sync_service, m_server.GetHWnd());
+    return true;
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_CENTER, [this] {
+    if (!m_sync_service.IsCoreLoaded()) {
+      return false;
+    }
+    RimeFlowSyncUi::ShowSyncCenterDialog(m_sync_service,
+                                         m_server.GetHWnd());
     return true;
   });
   m_server.AddMenuHandler(

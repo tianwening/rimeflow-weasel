@@ -34,6 +34,9 @@ class CoreLoader {
   using FnClientHandleHttpError = char*(__cdecl*)(RimeFlowClient*, uint16_t, const char*);
   using FnClientRecordRemoteWrite = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t);
   using FnClientPrepareClipboardSend = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t, const char*);
+  using FnClientQueueClipboardSend = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t, const char*);
+  using FnClientPrepareOutboxFlush = char*(__cdecl*)(const RimeFlowClient*);
+  using FnClientApplyOutboxResponse = char*(__cdecl*)(RimeFlowClient*, const char*, uint16_t, const char*);
 
   using FnClientPrepareRegister = char*(__cdecl*)(RimeFlowClient*, const char*, const char*, const char*);
   using FnClientApplyRegister = char*(__cdecl*)(RimeFlowClient*, const char*, uint16_t, const char*);
@@ -156,6 +159,9 @@ class CoreLoader {
   FnClientHandleHttpError client_handle_http_error = nullptr;
   FnClientRecordRemoteWrite client_record_remote_write = nullptr;
   FnClientPrepareClipboardSend client_prepare_clipboard_send = nullptr;
+  FnClientQueueClipboardSend client_queue_clipboard_send = nullptr;
+  FnClientPrepareOutboxFlush client_prepare_outbox_flush = nullptr;
+  FnClientApplyOutboxResponse client_apply_outbox_response = nullptr;
 
   FnClientPrepareRegister client_prepare_register = nullptr;
   FnClientApplyRegister client_apply_register = nullptr;
@@ -214,6 +220,9 @@ class CoreLoader {
         Bind(client_handle_http_error, "rimeflow_client_handle_http_error") &&
         Bind(client_record_remote_write, "rimeflow_client_record_remote_write") &&
         Bind(client_prepare_clipboard_send, "rimeflow_client_prepare_clipboard_send") &&
+        Bind(client_queue_clipboard_send, "rimeflow_client_queue_clipboard_send") &&
+        Bind(client_prepare_outbox_flush, "rimeflow_client_prepare_outbox_flush") &&
+        Bind(client_apply_outbox_response, "rimeflow_client_apply_outbox_response") &&
         Bind(client_prepare_register, "rimeflow_client_prepare_register") &&
         Bind(client_apply_register, "rimeflow_client_apply_register") &&
         Bind(client_prepare_create_invite, "rimeflow_client_prepare_create_invite") &&

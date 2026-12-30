@@ -30,6 +30,7 @@ struct SyncStatusSnapshot {
   size_t peer_count = 0;
   uint64_t cursor = 0;
   uint64_t group_epoch = 1;
+  size_t pending_outbox_count = 0;
   bool fatal_auth_error = false;
   bool sync_clipboard = true;
   bool auto_write = false;
@@ -113,11 +114,18 @@ class SyncService {
 
   std::vector<ClipboardHistoryEntry> GetClipboardHistory();
   bool CopyHistoryItemToClipboard(size_t index);
+  bool CopyHistoryEntryToClipboard(const ClipboardHistoryEntry& entry);
+  // Writes local-only sensitive text (for example a pairing invite) without
+  // forwarding it through clipboard sync.
+  bool CopyTextToClipboardLocalOnly(const std::string& text);
 
   // Sends a clipboard string asynchronously via the outbound queue.
   void EnqueueLocalClipboard(const std::string& text);
   // Synchronously sends a clipboard string (for testing or direct action).
   bool SendClipboardNow(const std::string& text, std::string& error_out);
+  // Retries persisted outbox items through the shared HTTP transport.
+  bool FlushOutboxNow(std::string& error_out);
+  void RequestOutboxFlush();
   // Synchronously pulls pending messages via HTTP (for catch-up or testing).
   bool PullPendingNow(std::vector<ClipboardHistoryEntry>& received_out,
                       std::string& error_out);
@@ -168,6 +176,8 @@ class SyncService {
   void Log(const std::string& message);
   void SetLastError(const std::string& error);
   bool PersistStateLocked();
+  bool QueueClipboardSend(const std::string& text, std::string& error_out);
+  bool FlushOutboxLocked(std::string& error_out);
   bool ExecutePreparedRequest(const json::Value& request_val,
                               HttpResponseData& response_out,
                               std::string& error_out);
@@ -210,6 +220,7 @@ class SyncService {
 
   std::atomic<bool> running_{false};
   std::atomic<bool> reconnect_requested_{false};
+  std::atomic<bool> flush_requested_{false};
 
   std::mutex ws_cv_mutex_;
   std::condition_variable ws_cv_;
@@ -219,6 +230,7 @@ class SyncService {
   std::mutex send_mutex_;
   std::condition_variable send_cv_;
   std::deque<std::string> send_queue_;
+  std::mutex outbox_mutex_;
 
   std::mutex clip_write_mutex_;
   std::string pending_remote_write_;

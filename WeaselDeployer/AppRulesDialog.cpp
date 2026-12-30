@@ -252,7 +252,7 @@ INT_PTR AppRulesDialog::OnInit() {
 
   RECT list_rect = {};
   GetClientRect(list_view_, &list_rect);
-  const int list_width = (std::max)<int>(list_rect.right - list_rect.left, 200);
+  const int list_width = std::max<int>(list_rect.right - list_rect.left, 200);
   ListView_SetExtendedListViewStyle(list_view_,
                                     LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES);
   LVCOLUMNW column = {};

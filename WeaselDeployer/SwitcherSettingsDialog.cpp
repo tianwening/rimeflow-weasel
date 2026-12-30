@@ -1,6 +1,9 @@
 ﻿#include "stdafx.h"
 #include "SwitcherSettingsDialog.h"
 #include "Configurator.h"
+#ifdef RIMEFLOW_BUILD
+#include "AppRulesDialog.h"
+#endif
 #include <algorithm>
 #include <set>
 #include <rime_levers_api.h>
@@ -99,6 +102,9 @@ LRESULT SwitcherSettingsDialog::OnInitDialog(UINT, WPARAM, LPARAM, BOOL&) {
   get_schemata_.EnableWindow(TRUE);
 
   Populate();
+#ifdef RIMEFLOW_BUILD
+  CreateAppRulesButton();
+#endif
   InitCtrlRects();
 
   CenterWindow();
@@ -198,3 +204,31 @@ LRESULT SwitcherSettingsDialog::OnSchemaListItemChanged(int, LPNMHDR p, BOOL&) {
   }
   return 0;
 }
+
+#ifdef RIMEFLOW_BUILD
+void SwitcherSettingsDialog::CreateAppRulesButton() {
+  const bool english = PRIMARYLANGID(get_language_id()) == LANG_ENGLISH;
+  RECT rect = english ? RECT{103, 169, 222, 183} : RECT{189, 169, 308, 183};
+  MapDialogRect(m_hWnd, &rect);
+  const wchar_t* label =
+      english ? L"Application rules..." : L"按应用输入规则...";
+  HWND button = CreateWindowExW(
+      0, L"BUTTON", label, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+      rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+      m_hWnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kAppRulesCommand)),
+      GetModuleHandleW(nullptr), nullptr);
+  if (button) {
+    HFONT font =
+        reinterpret_cast<HFONT>(SendMessageW(m_hWnd, WM_GETFONT, 0, 0));
+    if (font) {
+      SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    }
+  }
+}
+
+LRESULT SwitcherSettingsDialog::OnAppRules(WORD, WORD, HWND, BOOL&) {
+  AppRulesDialog dialog;
+  dialog.DoModal(m_hWnd);
+  return 0;
+}
+#endif

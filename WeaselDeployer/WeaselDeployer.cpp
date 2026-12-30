@@ -7,6 +7,9 @@
 #include "WeaselDeployer.h"
 #include "Configurator.h"
 #include <ShellScalingApi.h>
+#ifdef RIMEFLOW_BUILD
+#include "AppRulesDialog.h"
+#endif
 
 CAppModule _Module;
 
@@ -88,8 +91,11 @@ int wmain(int argc, wchar_t* argv[]) {
   // (MSLU) is used
   ::DefWindowProc(NULL, 0, 0, 0L);
 
-  AtlInitCommonControls(
-      ICC_BAR_CLASSES);  // add flags to support other controls
+#ifdef RIMEFLOW_BUILD
+  AtlInitCommonControls(ICC_BAR_CLASSES | ICC_LISTVIEW_CLASSES);
+#else
+  AtlInitCommonControls(ICC_BAR_CLASSES);
+#endif
 
   hRes = _Module.Init(NULL, hInstance);
   ATLASSERT(SUCCEEDED(hRes));
@@ -145,6 +151,14 @@ static int Run(int argc, wchar_t* argv[]) {
   if (IsOption(args.front(), L"/sync") && args.size() == 1) {
     return configurator.SyncUserData();
   }
+
+#ifdef RIMEFLOW_BUILD
+  if (IsOption(args.front(), L"/apprules") && args.size() == 1) {
+    AppRulesDialog dialog;
+    dialog.DoModal(HWND_DESKTOP);
+    return 0;
+  }
+#endif
 
   bool installing = IsOption(args.front(), L"/install") && args.size() == 1;
   return configurator.Run(installing);

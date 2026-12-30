@@ -7,6 +7,9 @@
 class SwitcherSettingsDialog : public CDialogDpiAware<SwitcherSettingsDialog> {
  public:
   enum { IDD = IDD_SWITCHER_SETTING };
+#ifdef RIMEFLOW_BUILD
+  enum { kAppRulesCommand = 0x3001 };
+#endif
 
   SwitcherSettingsDialog(RimeSwitcherSettings* settings);
   ~SwitcherSettingsDialog();
@@ -18,6 +21,9 @@ class SwitcherSettingsDialog : public CDialogDpiAware<SwitcherSettingsDialog> {
   MESSAGE_HANDLER(WM_CLOSE, OnClose)
   COMMAND_HANDLER(IDC_GET_SCHEMATA, BN_CLICKED, OnGetSchemata)
   COMMAND_ID_HANDLER(IDOK, OnOK)
+#ifdef RIMEFLOW_BUILD
+  COMMAND_ID_HANDLER(kAppRulesCommand, OnAppRules)
+#endif
   NOTIFY_HANDLER(IDC_SCHEMA_LIST, LVN_ITEMCHANGED, OnSchemaListItemChanged)
   END_MSG_MAP()
 
@@ -26,6 +32,10 @@ class SwitcherSettingsDialog : public CDialogDpiAware<SwitcherSettingsDialog> {
   LRESULT OnGetSchemata(WORD, WORD, HWND, BOOL&);
   LRESULT OnOK(WORD, WORD, HWND, BOOL&);
   LRESULT OnSchemaListItemChanged(int, LPNMHDR, BOOL&);
+#ifdef RIMEFLOW_BUILD
+  LRESULT OnAppRules(WORD, WORD, HWND, BOOL&);
+  void CreateAppRulesButton();
+#endif
 
   void Populate();
   void ShowDetails(RimeSchemaInfo* info);

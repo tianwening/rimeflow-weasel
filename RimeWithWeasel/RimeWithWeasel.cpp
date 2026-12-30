@@ -4,6 +4,9 @@
 #include <WeaselConstants.h>
 #include <WeaselStyleColor.h>
 #include <WeaselUtility.h>
+#ifdef RIMEFLOW_BUILD
+#include <RimeFlowAppRules.h>
+#endif
 
 #include <filesystem>
 #include <map>
@@ -65,6 +68,32 @@ bool _UpdateUIStyleColor(RimeConfig* config,
                          UIStyle& style,
                          const std::string& color = std::string());
 void _LoadAppOptions(RimeConfig* config, AppOptionsByAppName& app_options);
+
+#ifdef RIMEFLOW_BUILD
+void _ApplyRimeFlowAppRule(RimeSessionId session_id) {
+  char app_name[256] = {0};
+  if (!rime_api->get_property(session_id, "client_app", app_name,
+                              sizeof(app_name) - 1) ||
+      !app_name[0]) {
+    return;
+  }
+  bool ascii_mode = false;
+  if (!rimeflow::AppRulesStore::ResolveAsciiModeForApp(u8tow(app_name),
+                                                       ascii_mode)) {
+    return;
+  }
+  rime_api->set_option(session_id, "ascii_mode", Bool(ascii_mode));
+}
+
+void _RecordRimeFlowManualAsciiMode(RimeSessionId session_id, bool ascii_mode) {
+  char app_name[256] = {0};
+  if (rime_api->get_property(session_id, "client_app", app_name,
+                             sizeof(app_name) - 1) &&
+      app_name[0]) {
+    rimeflow::AppRulesStore::RecordManualAsciiMode(u8tow(app_name), ascii_mode);
+  }
+}
+#endif
 
 void _RefreshTrayIcon(const RimeSessionId session_id,
                       const std::function<void()> _UpdateUICallback) {
@@ -271,6 +300,11 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
   if (m_disabled)
     return FALSE;
   RimeSessionId session_id = to_session_id(ipc_id);
+#ifdef RIMEFLOW_BUILD
+  const bool rimeflow_ascii_before =
+      rime_api->get_option(session_id, "ascii_mode");
+  bool rimeflow_programmatic_ascii_change = false;
+#endif
   Bool handled = rime_api->process_key(session_id, keyEvent.keycode,
                                        expand_ibus_modifier(keyEvent.mask));
   // vim_mode when keydown only
@@ -284,9 +318,20 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
     if (isVimBackInCommandMode &&
         rime_api->get_option(session_id, "vim_mode") &&
         !rime_api->get_option(session_id, "ascii_mode")) {
+#ifdef RIMEFLOW_BUILD
+      rimeflow_programmatic_ascii_change = true;
+#endif
       rime_api->set_option(session_id, "ascii_mode", True);
     }
   }
+#ifdef RIMEFLOW_BUILD
+  const bool rimeflow_ascii_after =
+      rime_api->get_option(session_id, "ascii_mode");
+  if (!rimeflow_programmatic_ascii_change &&
+      rimeflow_ascii_before != rimeflow_ascii_after) {
+    _RecordRimeFlowManualAsciiMode(session_id, rimeflow_ascii_after);
+  }
+#endif
   _Respond(ipc_id, eat);
   _UpdateUI(ipc_id);
   m_active_session = ipc_id;
@@ -350,6 +395,9 @@ void RimeWithWeaselHandler::FocusIn(DWORD client_caps, WeaselSessionId ipc_id) {
              << ", client_caps = " << client_caps;
   if (m_disabled)
     return;
+#ifdef RIMEFLOW_BUILD
+  _ApplyRimeFlowAppRule(to_session_id(ipc_id));
+#endif
   _UpdateUI(ipc_id);
   m_active_session = ipc_id;
 }
@@ -443,6 +491,9 @@ void RimeWithWeaselHandler::_ReadClientInfo(WeaselSessionId ipc_id,
         rime_api->set_option(session_id, pair.first.c_str(), Bool(pair.second));
       }
     }
+#ifdef RIMEFLOW_BUILD
+    _ApplyRimeFlowAppRule(session_id);
+#endif
   }
   // inline preedit
   bool inline_preedit = session_status.style.inline_preedit;
@@ -493,6 +544,17 @@ void RimeWithWeaselHandler::EndMaintenance() {
 void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
                                       const std::string& opt,
                                       bool val) {
+#ifdef RIMEFLOW_BUILD
+  const WeaselSessionId rimeflow_target_ipc =
+      ipc_id ? ipc_id : m_active_session;
+  const bool rimeflow_record_ascii =
+      opt == "ascii_mode" && rimeflow_target_ipc != 0;
+  bool rimeflow_ascii_before = false;
+  if (rimeflow_record_ascii) {
+    rimeflow_ascii_before =
+        rime_api->get_option(to_session_id(rimeflow_target_ipc), "ascii_mode");
+  }
+#endif
   // from no-session client, not actual typing session
   if (!ipc_id) {
     if (m_global_ascii_mode && opt == "ascii_mode") {
@@ -504,6 +566,15 @@ void RimeWithWeaselHandler::SetOption(WeaselSessionId ipc_id,
   } else {
     rime_api->set_option(to_session_id(ipc_id), opt.c_str(), val);
   }
+#ifdef RIMEFLOW_BUILD
+  if (rimeflow_record_ascii) {
+    const RimeSessionId target = to_session_id(rimeflow_target_ipc);
+    const bool ascii_after = rime_api->get_option(target, "ascii_mode");
+    if (ascii_after != rimeflow_ascii_before) {
+      _RecordRimeFlowManualAsciiMode(target, ascii_after);
+    }
+  }
+#endif
   // refresh UI (and tray icon) so the option change takes effect immediately,
   // e.g. when toggling ascii_mode from the TSF language bar
   _UpdateUI(ipc_id ? ipc_id : m_active_session);

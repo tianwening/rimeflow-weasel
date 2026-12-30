@@ -186,6 +186,7 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="AppRulesDialog.h" />
     <ClInclude Include="Configurator.h" />
     <ClInclude Include="DictManagementDialog.h" />
     <ClInclude Include="FontSettingDialog.h" />
@@ -199,6 +200,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\RimeWithWeasel\WeaselUtility.cpp" />
+    <ClCompile Include="AppRulesDialog.cpp" />
     <ClCompile Include="Configurator.cpp" />
     <ClCompile Include="DictManagementDialog.cpp" />
     <ClCompile Include="FontSettingDialog.cpp" />

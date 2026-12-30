@@ -33,8 +33,29 @@
     <ClCompile Include="WeaselTrayIcon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="RimeFlowSyncService.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="RimeFlowCoreLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RimeFlowDpapiStore.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RimeFlowJson.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RimeFlowSyncService.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RimeFlowTrayMenu.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RimeFlowWinHttp.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="stdafx.h">
       <Filter>Header Files</Filter>
     </ClInclude>

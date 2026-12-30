@@ -6,6 +6,14 @@
 #include <condition_variable>
 #include <mutex>
 
+#ifdef RIMEFLOW_BUILD
+namespace rimeflow {
+namespace sync {
+class SyncService;
+}
+}
+#endif
+
 #define WM_WEASEL_TRAY_NOTIFY (WEASEL_IPC_LAST_COMMAND + 100)
 
 // Snapshot of the tray-relevant UI state, computed on the pipe worker thread
@@ -71,6 +79,9 @@ class WeaselTrayIcon : public CSystemTray {
 
   // Runs on the server message thread (no g_api_mutex held).
   void ApplyRefresh();
+#ifdef RIMEFLOW_BUILD
+  void SetSyncService(rimeflow::sync::SyncService* service);
+#endif
 
  protected:
   virtual void CustomizeMenu(HMENU hMenu);
@@ -91,4 +102,7 @@ class WeaselTrayIcon : public CSystemTray {
   WeaselTrayIconState m_pending_state;
   std::mutex m_state_mutex;
   std::condition_variable m_state_cv;
+#ifdef RIMEFLOW_BUILD
+  rimeflow::sync::SyncService* m_sync_service = nullptr;
+#endif
 };

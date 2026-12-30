@@ -281,16 +281,25 @@ program_files:
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
+      !if ${RIMEFLOW_BUILD} == 1
+      File "rimeflow_sync_core.dll"
+      !endif
     ${ElseIf} ${IsNativeAMD64}
       File "WeaselDeployer.exe"
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
+      !if ${RIMEFLOW_BUILD} == 1
+      File "rimeflow_sync_core.dll"
+      !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
       File "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
+      !if ${RIMEFLOW_BUILD} == 1
+      File "Win32\rimeflow_sync_core.dll"
+      !endif
     ${Endif}
   ; install x64 build for NativeAMD64_BELLOW_WINDOWS11
   ${Else} ; Windows 10 or bellow
@@ -299,11 +308,17 @@ program_files:
       File "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
+      !if ${RIMEFLOW_BUILD} == 1
+      File "rimeflow_sync_core.dll"
+      !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
       File "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
+      !if ${RIMEFLOW_BUILD} == 1
+      File "Win32\rimeflow_sync_core.dll"
+      !endif
     ${Endif}
   ${Endif}
 

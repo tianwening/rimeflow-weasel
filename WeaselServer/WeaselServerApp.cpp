@@ -1,5 +1,8 @@
 #include "stdafx.h"
 #include "WeaselServerApp.h"
+#ifdef RIMEFLOW_BUILD
+#include "RimeFlowTrayMenu.h"
+#endif
 #include <filesystem>
 
 WeaselServerApp::WeaselServerApp()
@@ -8,10 +11,18 @@ WeaselServerApp::WeaselServerApp()
   // m_handler.reset(new RimeWithWeaselHandler(&m_ui));
   LOG(INFO) << "WeaselServerApp constructed";
   m_server.SetRequestHandler(m_handler.get());
+#ifdef RIMEFLOW_BUILD
+  tray_icon.SetSyncService(&m_sync_service);
+#endif
   SetupMenuHandlers();
 }
 
-WeaselServerApp::~WeaselServerApp() {}
+WeaselServerApp::~WeaselServerApp() {
+#ifdef RIMEFLOW_BUILD
+  tray_icon.SetSyncService(nullptr);
+  m_sync_service.Stop();
+#endif
+}
 
 int WeaselServerApp::Run() {
   LOG(INFO) << "starting IPC server window";
@@ -60,9 +71,23 @@ int WeaselServerApp::Run() {
   m_server.SetTrayRefreshCallback([this]() { tray_icon.ApplyRefresh(); });
   tray_icon.RequestRefresh();
 
+#ifdef RIMEFLOW_BUILD
+  m_sync_service.SetLogCallback(
+      [](const std::string& message) { LOG(INFO) << message; });
+  if (!m_sync_service.Start()) {
+    LOG(WARNING) << "RimeFlow sync service unavailable: "
+                 << m_sync_service.GetStatus().last_error;
+  }
+#endif
+
   LOG(INFO) << "entering IPC message loop";
   int ret = m_server.Run();
   LOG(INFO) << "IPC message loop returned: " << ret;
+
+#ifdef RIMEFLOW_BUILD
+  tray_icon.SetSyncService(nullptr);
+  m_sync_service.Stop();
+#endif
 
   tray_icon.DisableRefresh();
   m_handler->Finalize();
@@ -101,4 +126,28 @@ void WeaselServerApp::SetupMenuHandlers() {
                           std::bind(explore, WeaselUserDataPath()));
   m_server.AddMenuHandler(ID_WEASELTRAY_LOGDIR,
                           std::bind(explore, WeaselLogPath()));
+#ifdef RIMEFLOW_BUILD
+  m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_TOGGLE, [this] {
+    const auto status = m_sync_service.GetStatus();
+    if (!status.core_loaded) {
+      return false;
+    }
+    return m_sync_service.SetSyncClipboard(!status.sync_clipboard);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_AUTO_WRITE_TOGGLE, [this] {
+    const auto status = m_sync_service.GetStatus();
+    if (!status.core_loaded) {
+      return false;
+    }
+    return m_sync_service.SetAutoWrite(!status.auto_write);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_RECONNECT, [this] {
+    m_sync_service.TriggerReconnect();
+    return true;
+  });
+  m_server.AddMenuHandler(
+      ID_RIMEFLOW_APP_RULES,
+      std::bind(execute, dir / L"WeaselDeployer.exe",
+                std::wstring(L"/apprules")));
+#endif
 }

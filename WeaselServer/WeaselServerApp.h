@@ -13,6 +13,9 @@
 
 #include "WeaselTrayIcon.h"
 #include "RimeFlowUpdate.h"
+#ifdef RIMEFLOW_BUILD
+#include "RimeFlowSyncService.h"
+#endif
 
 namespace fs = std::filesystem;
 
@@ -73,6 +76,9 @@ class WeaselServerApp {
 
   weasel::Server m_server;
   weasel::UI m_ui;
+#ifdef RIMEFLOW_BUILD
+  rimeflow::sync::SyncService m_sync_service;
+#endif
   WeaselTrayIcon tray_icon;
   std::unique_ptr<RimeWithWeaselHandler> m_handler;
 };

@@ -494,8 +494,15 @@
     <ClCompile Include="WeaselServerApp.cpp" />
     <ClCompile Include="WeaselService.cpp" />
     <ClCompile Include="WeaselTrayIcon.cpp" />
+    <ClCompile Include="RimeFlowSyncService.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="RimeFlowCoreLoader.h" />
+    <ClInclude Include="RimeFlowDpapiStore.h" />
+    <ClInclude Include="RimeFlowJson.h" />
+    <ClInclude Include="RimeFlowSyncService.h" />
+    <ClInclude Include="RimeFlowTrayMenu.h" />
+    <ClInclude Include="RimeFlowWinHttp.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="SystemTraySDK.h" />

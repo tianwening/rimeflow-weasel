@@ -4,6 +4,11 @@
 
 // nasty
 #include <resource.h>
+#ifdef RIMEFLOW_BUILD
+#include <WeaselUtility.h>
+#include "RimeFlowTrayMenu.h"
+#include "RimeFlowSyncService.h"
+#endif
 
 static UINT mode_icon[] = {IDI_ZH, IDI_ZH, IDI_EN, IDI_RELOAD};
 static const WCHAR* mode_label[] = {NULL, /*L"中文"*/ NULL, /*L"西文"*/ NULL,
@@ -17,7 +22,69 @@ WeaselTrayIcon::WeaselTrayIcon(weasel::UI& ui)
       m_schema_ascii_icon(),
       m_disabled(false) {}
 
-void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {}
+#ifdef RIMEFLOW_BUILD
+void WeaselTrayIcon::SetSyncService(rimeflow::sync::SyncService* service) {
+  m_sync_service = service;
+}
+#endif
+
+void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
+#ifdef RIMEFLOW_BUILD
+  if (!hMenu || !m_sync_service) {
+    return;
+  }
+  const bool english = PRIMARYLANGID(get_language_id()) == LANG_ENGLISH;
+  const auto status = m_sync_service->GetStatus();
+  HMENU subMenu = ::CreatePopupMenu();
+  if (!subMenu) {
+    return;
+  }
+
+  std::wstring statusLabel;
+  if (!status.core_loaded) {
+    statusLabel = english ? L"Status: Sync core missing" : L"状态：同步核心未安装";
+  } else if (status.fatal_auth_error) {
+    statusLabel = english ? L"Status: Unauthorized" : L"状态：设备未授权";
+  } else if (status.device_id.empty()) {
+    statusLabel = english ? L"Status: Not paired" : L"状态：未配对";
+  } else if (status.phase == "ready") {
+    statusLabel = english
+                      ? (L"Status: Connected (" +
+                         std::to_wstring(status.peer_count) + L" peers)")
+                      : (L"状态：已连接（" +
+                         std::to_wstring(status.peer_count) + L" 台设备）");
+  } else {
+    statusLabel = english ? L"Status: Reconnecting" : L"状态：连接中 / 断开";
+  }
+
+  ::AppendMenuW(subMenu, MF_STRING | MF_GRAYED | MF_DISABLED,
+                ID_RIMEFLOW_SYNC_STATUS, statusLabel.c_str());
+  ::AppendMenuW(subMenu, MF_SEPARATOR, 0, nullptr);
+  const UINT toggleFlags =
+      status.core_loaded ? MF_STRING : (MF_STRING | MF_GRAYED);
+  ::AppendMenuW(
+      subMenu,
+      toggleFlags | (status.sync_clipboard ? MF_CHECKED : MF_UNCHECKED),
+      ID_RIMEFLOW_SYNC_TOGGLE,
+      english ? L"Enable clipboard sync" : L"启用剪贴板同步");
+  ::AppendMenuW(
+      subMenu,
+      toggleFlags | (status.auto_write ? MF_CHECKED : MF_UNCHECKED),
+      ID_RIMEFLOW_AUTO_WRITE_TOGGLE,
+      english ? L"Auto-write system clipboard" : L"自动写入系统剪贴板");
+  ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_SYNC_RECONNECT,
+                english ? L"Reconnect now" : L"立即重连");
+
+  ::AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);
+  if (!::AppendMenuW(hMenu, MF_POPUP | MF_STRING,
+                     reinterpret_cast<UINT_PTR>(subMenu),
+                     english ? L"RimeFlow Sync" : L"RimeFlow 同步")) {
+    ::DestroyMenu(subMenu);
+  }
+  ::AppendMenuW(hMenu, MF_STRING, ID_RIMEFLOW_APP_RULES,
+                english ? L"Application rules..." : L"按应用输入规则...");
+#endif
+}
 
 BOOL WeaselTrayIcon::Create(HWND hTargetWnd) {
   HMODULE hModule = GetModuleHandle(NULL);

@@ -7,23 +7,11 @@
 #include <WeaselUtility.h>
 #include "InstallOptionsDlg.h"
 
-// {A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}
-static const GUID c_clsidTextService = {
-    0xa3f4cded,
-    0xb1e9,
-    0x41ee,
-    {0x9c, 0xa6, 0x7b, 0x4d, 0xd, 0xe6, 0xcb, 0xa}};
-
-// {3D02CAB6-2B8E-4781-BA20-1C9267529467}
-static const GUID c_guidProfile = {
-    0x3d02cab6,
-    0x2b8e,
-    0x4781,
-    {0xba, 0x20, 0x1c, 0x92, 0x67, 0x52, 0x94, 0x67}};
+#include <WeaselProductGuids.h>
 
 #define WEASEL_WER_KEY                            \
   L"SOFTWARE\\Microsoft\\Windows\\Windows Error " \
-  L"Reporting\\LocalDumps\\WeaselServer.exe"
+  L"Reporting\\LocalDumps\\" WEASEL_SERVER_FILE
 
 BOOL copy_file(const std::wstring& src, const std::wstring& dest) {
   BOOL ret = CopyFile(src.c_str(), dest.c_str(), FALSE);
@@ -181,6 +169,9 @@ static user_language_profile_result update_user_language_profile(
   if (uninstall) {
     command += L" -Uninstall";
   }
+#ifndef RIMEFLOW_BUILD
+  command += L" -MigrateLegacyWeasel";
+#endif
 
   STARTUPINFOW startup_info = {sizeof(startup_info)};
   PROCESS_INFORMATION process_info = {0};
@@ -220,7 +211,7 @@ int install_ime_file(std::wstring& srcPath,
   srcPath = std::wstring(drive) + dir + srcFileName;
 
   GetSystemDirectoryW(path, _countof(path));
-  std::wstring destPath = std::wstring(path) + L"\\weasel" + ext;
+  std::wstring destPath = std::wstring(path) + L"\\" WEASEL_IME_FILE + ext;
 
   int retval = 0;
   // 复制 .dll/.ime 到系统目录
@@ -252,7 +243,7 @@ int install_ime_file(std::wstring& srcPath,
         std::wstring srcPathARM32 = srcPath;
         ireplace_last(srcPathARM32, ext, L"ARM" + ext);
 
-        std::wstring destPathARM32 = std::wstring(sysarm32) + L"\\weasel" + ext;
+        std::wstring destPathARM32 = std::wstring(sysarm32) + L"\\" WEASEL_IME_FILE + ext;
         if (!copy_file(srcPathARM32, destPathARM32)) {
           MSG_NOT_SILENT_ID_CAP(silent, destPathARM32.c_str(),
                                 IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
@@ -317,7 +308,7 @@ int uninstall_ime_file(const std::wstring& ext,
   WCHAR path[MAX_PATH];
   GetSystemDirectoryW(path, _countof(path));
   std::wstring imePath(path);
-  imePath += L"\\weasel" + ext;
+  imePath += L"\\" WEASEL_IME_FILE + ext;
   if (func)
     retval += func(imePath, false, false, false, profile, silent);
   delete_file(imePath);
@@ -334,7 +325,7 @@ int uninstall_ime_file(const std::wstring& ext,
     if (is_arm64_machine()) {
       WCHAR sysarm32[MAX_PATH];
       if (get_wow_arm32_system_dir(sysarm32, _countof(sysarm32)) > 0) {
-        std::wstring imePathARM32 = std::wstring(sysarm32) + L"\\weasel" + ext;
+        std::wstring imePathARM32 = std::wstring(sysarm32) + L"\\" WEASEL_IME_FILE + ext;
         if (func)
           retval += func(imePathARM32, false, true, true, profile, silent);
         delete_file(imePathARM32);
@@ -375,8 +366,10 @@ void enable_profile(BOOL fEnable, const std::wstring& profile) {
     if (fEnable) {
       pProfiles->EnableLanguageProfile(c_clsidTextService, lang_id,
                                        c_guidProfile, fEnable);
+#ifndef RIMEFLOW_BUILD
       pProfiles->EnableLanguageProfileByDefault(c_clsidTextService, lang_id,
                                                 c_guidProfile, fEnable);
+#endif
     } else {
       pProfiles->RemoveLanguageProfile(c_clsidTextService, lang_id,
                                        c_guidProfile);
@@ -449,9 +442,24 @@ int register_text_service(const std::wstring& tsf_path,
   return 0;
 }
 
-int install(const std::wstring& profile, bool silent) {
+int install(const std::wstring& profile, bool silent,
+            const std::wstring& requested_user_dir) {
   std::wstring ime_src_path;
   int retval = 0;
+#ifdef RIMEFLOW_BUILD
+  std::wstring user_dir = requested_user_dir;
+  if (user_dir.empty())
+    RegGetStringValue(HKEY_CURRENT_USER, WEASEL_REG_KEY, L"RimeUserDir", user_dir);
+  if (user_dir.empty()) {
+    WCHAR default_dir[MAX_PATH] = {};
+    ExpandEnvironmentStringsW(WEASEL_USER_DATA, default_dir, _countof(default_dir));
+    user_dir = default_dir;
+  }
+  if (!IsRimeFlowUserDirectoryIsolated(user_dir))
+    return 1;
+#else
+  (void)requested_user_dir;
+#endif
 
   retval += install_ime_file(ime_src_path, L".dll", profile, silent,
                              &register_text_service);
@@ -471,7 +479,7 @@ int install(const std::wstring& profile, bool silent) {
     return 1;
   }
 
-  const std::wstring executable = L"WeaselServer.exe";
+  const std::wstring executable = WEASEL_SERVER_FILE;
   ret = SetRegKeyValue(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, L"ServerExecutable",
                        executable.c_str(), REG_SZ);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
@@ -481,7 +489,7 @@ int install(const std::wstring& profile, bool silent) {
   }
 
   // persist the installing profile so that uninstall removes the right one
-  const WCHAR PROFILE_KEY[] = L"Software\\Rime\\Weasel";
+  const WCHAR PROFILE_KEY[] = WEASEL_REG_KEY;
   ret = SetRegKeyValue(HKEY_CURRENT_USER, PROFILE_KEY, L"Profile",
                        profile.c_str(), REG_SZ);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
@@ -538,7 +546,7 @@ int uninstall(bool silent) {
   // 注销输入法
   int retval = 0;
 
-  const WCHAR KEY[] = L"Software\\Rime\\Weasel";
+  const WCHAR KEY[] = WEASEL_REG_KEY;
   HKEY hKey;
   std::wstring profile = L"hans";
   LSTATUS ret = RegOpenKey(HKEY_CURRENT_USER, KEY, &hKey);
@@ -561,12 +569,15 @@ int uninstall(bool silent) {
     RegCloseKey(hKey);
   }
 
-  if (update_user_language_profile(profile, true) ==
+  if (update_user_language_profile(profile, true) !=
       user_language_profile_result::updated) {
-    retval += uninstall_ime_file(L".ime", profile, silent, nullptr);
-  } else {
     retval++;
   }
+#ifndef RIMEFLOW_BUILD
+  else {
+    retval += uninstall_ime_file(L".ime", profile, silent, nullptr);
+  }
+#endif
 
   // IMM/.ime support removed; only uninstall TSF/.dll
   retval +=
@@ -574,7 +585,9 @@ int uninstall(bool silent) {
 
   // 清除注册信息
   RegDeleteKey(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY);
+#ifndef RIMEFLOW_BUILD
   RegDeleteKey(HKEY_LOCAL_MACHINE, RIME_REG_KEY);
+#endif
 
   // delete WER register,
   // "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Windows Error
@@ -595,7 +608,7 @@ bool has_installed() {
   WCHAR path[MAX_PATH];
   GetSystemDirectory(path, _countof(path));
   std::wstring sysPath(path);
-  DWORD attr = GetFileAttributesW((sysPath + L"\\weasel.dll").c_str());
+  DWORD attr = GetFileAttributesW((sysPath + L"\\" WEASEL_IME_FILE L".dll").c_str());
   return (attr != INVALID_FILE_ATTRIBUTES &&
           !(attr & FILE_ATTRIBUTE_DIRECTORY));
 }

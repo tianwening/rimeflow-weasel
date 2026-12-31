@@ -336,7 +336,6 @@ if ($null -ne $response.assets -and $response.assets.Count -gt 0) {
         if ((Test-Path ".\include") `
         -and (Test-Path ".\lib") -and (Test-Path ".\lib64") `
         -and (Test-Path ".\output\Win32")) {
-          KillWeaselServer
           Remove-Item include\rime_*.h -ErrorAction SilentlyContinue
           MyCopyItem -src $dir86 -subpath "dist\include\rime_*.h" -dest "include\"
           MyCopyItem -src $dir86 -subpath "dist\lib\rime.lib"     -dest "lib\"
@@ -352,6 +351,9 @@ if ($null -ne $response.assets -and $response.assets.Count -gt 0) {
           Write-Host "❌ current directory is not a weasel source directory"
         }
       } elseif ($use -eq "weasel") {
+        if ($env:RIMEFLOW_BUILD -eq "1") {
+          throw "The Weasel installation is outside the RimeFlow build."
+        }
         if ([Environment]::Is64BitOperatingSystem) {
           $registryPath = "HKLM:\SOFTWARE\WOW6432Node\Rime\Weasel"
         } else {

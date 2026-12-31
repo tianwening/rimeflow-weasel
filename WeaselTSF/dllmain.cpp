@@ -8,6 +8,7 @@
 #include <time.h>
 #pragma comment(lib, "DbgHelp.lib")
 
+#ifndef RIMEFLOW_BUILD
 LONG WINAPI _UnhandledExceptionFilter(EXCEPTION_POINTERS* pExceptionPointers) {
   TCHAR szFileName[MAX_PATH];
   TCHAR szAppName[MAX_PATH];
@@ -57,11 +58,15 @@ LONG WINAPI _UnhandledExceptionFilter(EXCEPTION_POINTERS* pExceptionPointers) {
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
+#endif
+
 BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID pvReserved) {
   switch (dwReason) {
     case DLL_PROCESS_ATTACH:
       g_hInst = hInstance;
+#ifndef RIMEFLOW_BUILD
       SetUnhandledExceptionFilter(_UnhandledExceptionFilter);
+#endif
       if (!InitializeCriticalSectionAndSpinCount(&g_cs, 0))
         return FALSE;
       break;

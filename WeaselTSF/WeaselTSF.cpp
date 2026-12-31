@@ -173,7 +173,7 @@ ExitError:
 
 STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   std::wstring _ToggleImeOnOpenClose{};
-  RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+  RegGetStringValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                     L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
   if (m_client.Echo()) {
@@ -242,7 +242,7 @@ bool WeaselTSF::_EnsureServerConnected() {
     _Reconnect();
     retry++;
     if (retry >= 6) {
-      HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerExclusiveMutex");
+      HANDLE hMutex = CreateMutex(NULL, TRUE, WEASEL_DEPLOY_EXCLUSIVE_MUTEX);
       const auto count_server_process = []() -> int {
         int count = 0;
         HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -252,7 +252,7 @@ bool WeaselTSF::_EnsureServerConnected() {
         pe.dwSize = sizeof(pe);
         if (Process32First(snap, &pe)) {
           do {
-            if (_wcsicmp(pe.szExeFile, L"WeaselServer.exe") == 0)
+            if (_wcsicmp(pe.szExeFile, WEASEL_SERVER_FILE) == 0)
               count++;
           } while (Process32Next(snap, &pe));
         }
@@ -262,8 +262,13 @@ bool WeaselTSF::_EnsureServerConnected() {
       if (!m_client.Echo() && GetLastError() != ERROR_ALREADY_EXISTS &&
           !count_server_process()) {
         std::wstring dir = _GetRootDir();
+        if (dir.empty()) {
+          if (hMutex)
+            CloseHandle(hMutex);
+          return false;
+        }
         std::thread th([dir, this]() {
-          ShellExecuteW(NULL, L"open", (dir + L"\\start_service.bat").c_str(),
+          ShellExecuteW(NULL, L"open", (dir + L"\\" WEASEL_START_COMMAND).c_str(),
                         NULL, dir.c_str(), SW_HIDE);
           // wait 500ms, then reconnect
           std::this_thread::sleep_for(std::chrono::milliseconds(500));

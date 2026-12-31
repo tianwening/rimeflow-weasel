@@ -22,11 +22,29 @@ Unicode true
 !define RIMEFLOW_BUILD 0
 !endif
 
-!define WEASEL_ROOT $INSTDIR\weasel-${WEASEL_VERSION}
-!define REG_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
+!if ${RIMEFLOW_BUILD} == 1
+!define PRODUCT_KEY "RimeFlow"
+!define PRODUCT_NAME "RimeFlow"
+!define SERVER_NAME "RimeFlowServer.exe"
+!define START_MENU_DIR "RimeFlow"
+!define START_MENU_NAME_ZH "行云笺"
+!define START_MENU_NAME_EN "RimeFlow"
+!define UNINSTALL_DISPLAY_NAME "行云笺 (RimeFlow)"
+!define WEASEL_ROOT "$INSTDIR\input-method"
+!else
+!define PRODUCT_KEY "Weasel"
+!define PRODUCT_NAME "小狼毫"
+!define SERVER_NAME "WeaselServer.exe"
+!define START_MENU_DIR "$(DISPLAYNAME)"
+!define START_MENU_NAME_ZH "小狼毫"
+!define START_MENU_NAME_EN "Weasel"
+!define UNINSTALL_DISPLAY_NAME "$(DISPLAYNAME)"
+!define WEASEL_ROOT "$INSTDIR\weasel-${WEASEL_VERSION}"
+!endif
+!define CONFIG_REG_KEY "Software\Rime\${PRODUCT_KEY}"
+!define REG_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_KEY}"
 
-; The name of the installer
-Name "小狼毫 ${WEASEL_VERSION}"
+Name "${PRODUCT_NAME} ${WEASEL_VERSION}"
 
 ; The file to write
 OutFile "archives\weasel-${PRODUCT_VERSION}-installer.exe"
@@ -36,11 +54,11 @@ OutFile "archives\weasel-${PRODUCT_VERSION}-installer.exe"
 !endif
 
 VIProductVersion "${WEASEL_VERSION}.${WEASEL_BUILD}"
-VIAddVersionKey /LANG=2052 "ProductName" "小狼毫"
+VIAddVersionKey /LANG=2052 "ProductName" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=2052 "Comments" "Powered by RIME | 中州韻輸入法引擎"
 VIAddVersionKey /LANG=2052 "CompanyName" "式恕堂"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "Copyleft RIME Developers"
-VIAddVersionKey /LANG=2052 "FileDescription" "小狼毫輸入法"
+VIAddVersionKey /LANG=2052 "FileDescription" "${PRODUCT_NAME}"
 VIAddVersionKey /LANG=2052 "FileVersion" "${WEASEL_VERSION}"
 
 !if ${RIMEFLOW_BUILD} == 1
@@ -59,7 +77,9 @@ RequestExecutionLevel admin
 ; Pages
 
 !insertmacro MUI_PAGE_LICENSE "LICENSE.txt"
+!if ${RIMEFLOW_BUILD} != 1
 !insertmacro MUI_PAGE_DIRECTORY
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 
@@ -73,56 +93,78 @@ RequestExecutionLevel admin
 
 !insertmacro MUI_LANGUAGE "TradChinese"
 LangString DISPLAYNAME ${LANG_TRADCHINESE} "小狼毫輸入法"
-LangString LNKFORMANUAL ${LANG_TRADCHINESE} "【小狼毫】說明書"
-LangString LNKFORSETTING ${LANG_TRADCHINESE} "【小狼毫】輸入法設定"
-LangString LNKFORDICT ${LANG_TRADCHINESE} "【小狼毫】用戶詞典管理"
-LangString LNKFORSYNC ${LANG_TRADCHINESE} "【小狼毫】用戶資料同步"
-LangString LNKFORDEPLOY ${LANG_TRADCHINESE} "【小狼毫】重新部署"
-LangString LNKFORSERVER ${LANG_TRADCHINESE} "小狼毫算法服務"
-LangString LNKFORUSERFOLDER ${LANG_TRADCHINESE} "【小狼毫】用戶文件夾"
-LangString LNKFORAPPFOLDER ${LANG_TRADCHINESE} "【小狼毫】程序文件夾"
-LangString LNKFORUPDATER ${LANG_TRADCHINESE} "【小狼毫】檢查新版本"
-LangString LNKFORSETUP ${LANG_TRADCHINESE} "【小狼毫】安裝選項"
-LangString LNKFORUNINSTALL ${LANG_TRADCHINESE} "卸載小狼毫"
+LangString LNKFORMANUAL ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】說明書"
+LangString LNKFORSETTING ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】輸入法設定"
+LangString LNKFORDICT ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】用戶詞典管理"
+LangString LNKFORSYNC ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】用戶資料同步"
+LangString LNKFORDEPLOY ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】重新部署"
+LangString LNKFORSERVER ${LANG_TRADCHINESE} "${START_MENU_NAME_ZH}算法服務"
+LangString LNKFORUSERFOLDER ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】用戶文件夾"
+LangString LNKFORAPPFOLDER ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】程序文件夾"
+LangString LNKFORUPDATER ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】檢查新版本"
+LangString LNKFORSETUP ${LANG_TRADCHINESE} "【${START_MENU_NAME_ZH}】安裝選項"
+LangString LNKFORUNINSTALL ${LANG_TRADCHINESE} "卸載${START_MENU_NAME_ZH}"
 LangString CONFIRMATION ${LANG_TRADCHINESE} "安裝前，請先卸載舊版本的小狼毫。$\n$\n按下「確定」移除舊版本，按下「取消」放棄本次安裝。"
 LangString SYSTEMVERSIONNOTOK ${LANG_TRADCHINESE} "您的系统不被支持，最低系統要求:Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_TRADCHINESE} "自動檢查版本更新？"
 
 !insertmacro MUI_LANGUAGE "SimpChinese"
 LangString DISPLAYNAME ${LANG_SIMPCHINESE} "小狼毫输入法"
-LangString LNKFORMANUAL ${LANG_SIMPCHINESE} "【小狼毫】说明书"
-LangString LNKFORSETTING ${LANG_SIMPCHINESE} "【小狼毫】输入法设定"
-LangString LNKFORDICT ${LANG_SIMPCHINESE} "【小狼毫】用户词典管理"
-LangString LNKFORSYNC ${LANG_SIMPCHINESE} "【小狼毫】用户资料同步"
-LangString LNKFORDEPLOY ${LANG_SIMPCHINESE} "【小狼毫】重新部署"
-LangString LNKFORSERVER ${LANG_SIMPCHINESE} "小狼毫算法服务"
-LangString LNKFORUSERFOLDER ${LANG_SIMPCHINESE} "【小狼毫】用户文件夹"
-LangString LNKFORAPPFOLDER ${LANG_SIMPCHINESE} "【小狼毫】程序文件夹"
-LangString LNKFORUPDATER ${LANG_SIMPCHINESE} "【小狼毫】检查新版本"
-LangString LNKFORSETUP ${LANG_SIMPCHINESE} "【小狼毫】安装选项"
-LangString LNKFORUNINSTALL ${LANG_SIMPCHINESE} "卸载小狼毫"
+LangString LNKFORMANUAL ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】说明书"
+LangString LNKFORSETTING ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】输入法设定"
+LangString LNKFORDICT ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】用户词典管理"
+LangString LNKFORSYNC ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】用户资料同步"
+LangString LNKFORDEPLOY ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】重新部署"
+LangString LNKFORSERVER ${LANG_SIMPCHINESE} "${START_MENU_NAME_ZH}算法服务"
+LangString LNKFORUSERFOLDER ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】用户文件夹"
+LangString LNKFORAPPFOLDER ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】程序文件夹"
+LangString LNKFORUPDATER ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】检查新版本"
+LangString LNKFORSETUP ${LANG_SIMPCHINESE} "【${START_MENU_NAME_ZH}】安装选项"
+LangString LNKFORUNINSTALL ${LANG_SIMPCHINESE} "卸载${START_MENU_NAME_ZH}"
 LangString CONFIRMATION ${LANG_SIMPCHINESE} '安装前，请先卸载旧版本的小狼毫。$\n$\n点击 "确定" 移除旧版本，或点击 "取消" 放弃本次安装。'
 LangString SYSTEMVERSIONNOTOK ${LANG_SIMPCHINESE} "您的系統不被支持，最低系统要求:Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_SIMPCHINESE} "自动检查版本更新？"
 
 !insertmacro MUI_LANGUAGE "English"
 LangString DISPLAYNAME ${LANG_ENGLISH} "Weasel"
-LangString LNKFORMANUAL ${LANG_ENGLISH} "Weasel Manual"
-LangString LNKFORSETTING ${LANG_ENGLISH} "Weasel Settings"
-LangString LNKFORDICT ${LANG_ENGLISH} "Weasel Dictionary Manager"
-LangString LNKFORSYNC ${LANG_ENGLISH} "Weasel Sync User Profile"
-LangString LNKFORDEPLOY ${LANG_ENGLISH} "Weasel Deploy"
-LangString LNKFORSERVER ${LANG_ENGLISH} "Weasel Server"
-LangString LNKFORUSERFOLDER ${LANG_ENGLISH} "Weasel User Folder"
-LangString LNKFORAPPFOLDER ${LANG_ENGLISH} "Weasel App Folder"
-LangString LNKFORUPDATER ${LANG_ENGLISH} "Weasel Check for Updates"
-LangString LNKFORSETUP ${LANG_ENGLISH} "Weasel Installation Preference"
-LangString LNKFORUNINSTALL ${LANG_ENGLISH} "Uninstall Weasel"
+LangString LNKFORMANUAL ${LANG_ENGLISH} "${START_MENU_NAME_EN} Manual"
+LangString LNKFORSETTING ${LANG_ENGLISH} "${START_MENU_NAME_EN} Settings"
+LangString LNKFORDICT ${LANG_ENGLISH} "${START_MENU_NAME_EN} Dictionary Manager"
+LangString LNKFORSYNC ${LANG_ENGLISH} "${START_MENU_NAME_EN} Sync User Profile"
+LangString LNKFORDEPLOY ${LANG_ENGLISH} "${START_MENU_NAME_EN} Deploy"
+LangString LNKFORSERVER ${LANG_ENGLISH} "${START_MENU_NAME_EN} Server"
+LangString LNKFORUSERFOLDER ${LANG_ENGLISH} "${START_MENU_NAME_EN} User Folder"
+LangString LNKFORAPPFOLDER ${LANG_ENGLISH} "${START_MENU_NAME_EN} App Folder"
+LangString LNKFORUPDATER ${LANG_ENGLISH} "${START_MENU_NAME_EN} Check for Updates"
+LangString LNKFORSETUP ${LANG_ENGLISH} "${START_MENU_NAME_EN} Installation Preference"
+LangString LNKFORUNINSTALL ${LANG_ENGLISH} "Uninstall ${START_MENU_NAME_EN}"
 LangString CONFIRMATION ${LANG_ENGLISH} "Before installation, please uninstall the old version of Weasel.$\n$\nPress 'OK' to remove the old version, or 'Cancel' to abort installation."
 LangString SYSTEMVERSIONNOTOK ${LANG_ENGLISH} "Your system not supported, minimium system required: Windows 8.1!"
 LangString AUTOCHKUPDATE ${LANG_ENGLISH} "Automatically check for updates?"
 
 ;--------------------------------
+
+!if ${RIMEFLOW_BUILD} == 1
+!macro GetRimeFlowProgramDir target
+  ${If} ${RunningX64}
+  ${OrIf} ${IsNativeARM64}
+    StrCpy ${target} "$PROGRAMFILES64\RimeFlow"
+  ${Else}
+    StrCpy ${target} "$PROGRAMFILES\RimeFlow"
+  ${EndIf}
+!macroend
+
+!macro RequireRealDirectory path
+  System::Call 'kernel32::GetFileAttributesW(w "${path}") i .r7'
+  ${If} $7 != -1
+    IntOp $7 $7 & 0x400
+    ${If} $7 != 0
+      SetErrorLevel 1
+      Abort "The RimeFlow installation directory must not be a filesystem redirect."
+    ${EndIf}
+  ${EndIf}
+!macroend
+!endif
 
 Function .onInit
   ; if not version >= 8.1, quit and MessageBox(if not silent)
@@ -133,7 +175,8 @@ toquit:
     Quit
   ${EndIf}
 
-  ReadRegStr $R0 HKLM "Software\Rime\Weasel" "InstallDir"
+  !if ${RIMEFLOW_BUILD} != 1
+  ReadRegStr $R0 HKLM "${CONFIG_REG_KEY}" "InstallDir"
   StrCmp $R0 "" 0 skip
   ; The default installation directory
   ; install x64 build for NativeARM64_WINDOWS11 and NativeAMD64_WINDOWS11
@@ -213,46 +256,62 @@ cleanup_upgrade_registry:
   SetRebootFlag true
 cleanup_upgrade_shortcuts:
   SetShellVarContext all
-  Delete  "$SMPROGRAMS\$(DISPLAYNAME)\*.*"
-  RMDir  "$SMPROGRAMS\$(DISPLAYNAME)"
+  Delete  "$SMPROGRAMS\${START_MENU_DIR}\*.*"
+  RMDir  "$SMPROGRAMS\${START_MENU_DIR}"
   Sleep 800
 
 done:
+!endif
 FunctionEnd
 
 ; Registry key to check for directory (so if you install again, it will
 ; overwrite the old one automatically)
-InstallDirRegKey HKLM "Software\Rime\Weasel" "InstallDir"
+!if ${RIMEFLOW_BUILD} != 1
+InstallDirRegKey HKLM "${CONFIG_REG_KEY}" "InstallDir"
+!endif
 
 ; The stuff to install
 Section "Weasel"
 
   SectionIn RO
 
+!if ${RIMEFLOW_BUILD} == 1
+  ; The payload always goes to its own root, including when /D was supplied.
+  !insertmacro GetRimeFlowProgramDir $INSTDIR
+  !insertmacro RequireRealDirectory "$INSTDIR"
+  !insertmacro RequireRealDirectory "${WEASEL_ROOT}"
+!endif
+
   ; Write the new installation path into the registry
   ; redirect on 64 bit system
   ; HKLM SOFTWARE\WOW6432Node\Rime\Weasel "InstallDir" "$INSTDIR"
-  WriteRegStr HKLM SOFTWARE\Rime\Weasel "InstallDir" "$INSTDIR"
+  WriteRegStr HKLM "${CONFIG_REG_KEY}" "InstallDir" "$INSTDIR"
 
   ; Reset INSTDIR for the new version
   StrCpy $INSTDIR "${WEASEL_ROOT}"
 
   ; Do not launch the old server again after removing its dependencies.
   ${If} $0 != "Upgrade"
-    IfFileExists "$INSTDIR\WeaselServer.exe" 0 +2
-    ExecWait '"$INSTDIR\WeaselServer.exe" /quit'
+    IfFileExists "$INSTDIR\${SERVER_NAME}" 0 +2
+    ExecWait '"$INSTDIR\${SERVER_NAME}" /quit'
   ${EndIf}
 
+!if ${RIMEFLOW_BUILD} == 1
+  SetOverwrite on
+!else
   SetOverwrite try
+!endif
   ; Set output path to the installation directory.
   SetOutPath $INSTDIR
 
+!if ${RIMEFLOW_BUILD} != 1
   IfFileExists $TEMP\weasel-backup\*.* 0 program_files
   CreateDirectory $INSTDIR\data
   CopyFiles $TEMP\weasel-backup\*.* $INSTDIR\data
   RMDir /r $TEMP\weasel-backup
 
 program_files:
+!endif
   File "LICENSE.txt"
   File "README.txt"
   File "7-zip-license.txt"
@@ -261,10 +320,16 @@ program_files:
   File "COPYING-curl.txt"
   File "curl.exe"
   File "curl-ca-bundle.crt"
+!if ${RIMEFLOW_BUILD} == 1
+  File /oname=rime-install.bat "..\scripts\rimeflow-install.bat"
+  File /oname=rimeflow-recipe-installer.bat "rime-install.bat"
+  File /oname=rime-install-config.bat "..\scripts\rimeflow-install-config.bat"
+!else
   File "rime-install.bat"
   File "rime-install-config.bat"
   File "start_service.bat"
   File "stop_service.bat"
+!endif
   File "weasel.dll"
   ${If} ${RunningX64}
     File "weaselx64.dll"
@@ -278,7 +343,7 @@ program_files:
   ${If} ${AtLeastWin11} ; Windows 11 and above
     ${If} ${IsNativeARM64}
       File "WeaselDeployer.exe"
-      File "WeaselServer.exe"
+      File /oname=${SERVER_NAME} "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
@@ -286,7 +351,7 @@ program_files:
       !endif
     ${ElseIf} ${IsNativeAMD64}
       File "WeaselDeployer.exe"
-      File "WeaselServer.exe"
+      File /oname=${SERVER_NAME} "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
@@ -294,7 +359,7 @@ program_files:
       !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
-      File "Win32\WeaselServer.exe"
+      File /oname=${SERVER_NAME} "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
@@ -305,7 +370,7 @@ program_files:
   ${Else} ; Windows 10 or bellow
     ${If} ${IsNativeAMD64}
       File "WeaselDeployer.exe"
-      File "WeaselServer.exe"
+      File /oname=${SERVER_NAME} "WeaselServer.exe"
       File "rime.dll"
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
@@ -313,7 +378,7 @@ program_files:
       !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
-      File "Win32\WeaselServer.exe"
+      File /oname=${SERVER_NAME} "Win32\WeaselServer.exe"
       File "Win32\rime.dll"
       File "Win32\WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
@@ -358,11 +423,17 @@ program_files:
   IfErrors +2 0
   StrCpy $R2 "/t"
 
-  ExecWait '"$INSTDIR\WeaselSetup.exe" $R2'
+  ExecWait '"$INSTDIR\WeaselSetup.exe" $R2' $R3
+!if ${RIMEFLOW_BUILD} == 1
+  ${If} $R3 != 0
+    SetErrorLevel $R3
+    Abort "RimeFlow TSF registration failed."
+  ${EndIf}
+!endif
 
   ; Write the uninstall keys for Windows
-  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayName" "$(DISPLAYNAME)"
-  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayIcon" '"$INSTDIR\WeaselServer.exe"'
+  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayName" "${UNINSTALL_DISPLAY_NAME}"
+  WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayIcon" '"$INSTDIR\${SERVER_NAME}"'
   WriteRegStr HKLM "${REG_UNINST_KEY}" "DisplayVersion" "${WEASEL_VERSION}.${WEASEL_BUILD}"
   WriteRegStr HKLM "${REG_UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKLM "${REG_UNINST_KEY}" "InstallLocation" "$INSTDIR"
@@ -389,18 +460,18 @@ program_files:
     SetRegView 64
   ${Endif}
   ; Write autorun key
-  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WeaselServer" "$INSTDIR\WeaselServer.exe"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT_KEY}Server" "$INSTDIR\${SERVER_NAME}"
   ; Start WeaselServer
-  Exec "$INSTDIR\WeaselServer.exe"
+  Exec "$INSTDIR\${SERVER_NAME}"
 
   ; option CheckForUpdates
   IfSilent DisableAutoCheckUpdate
   MessageBox MB_YESNO|MB_ICONINFORMATION "$(AUTOCHKUPDATE)" IDYES EnableAutoCheckUpdate
   DisableAutoCheckUpdate:
-  WriteRegStr HKCU "Software\Rime\Weasel\Updates" "CheckForUpdates" "0"
+  WriteRegStr HKCU "${CONFIG_REG_KEY}\Updates" "CheckForUpdates" "0"
   GoTo end
   EnableAutoCheckUpdate:
-  WriteRegStr HKCU "Software\Rime\Weasel\Updates" "CheckForUpdates" "1"
+  WriteRegStr HKCU "${CONFIG_REG_KEY}\Updates" "CheckForUpdates" "1"
   end:
 
 SectionEnd
@@ -408,18 +479,18 @@ SectionEnd
 ; Optional section (can be disabled by the user)
 Section "Start Menu Shortcuts"
   SetShellVarContext all
-  CreateDirectory "$SMPROGRAMS\$(DISPLAYNAME)"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORMANUAL).lnk" "$INSTDIR\README.txt"
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDICT).lnk" "$INSTDIR\WeaselDeployer.exe" "/dict" "$SYSDIR\shell32.dll" 6
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSYNC).lnk" "$INSTDIR\WeaselDeployer.exe" "/sync" "$SYSDIR\shell32.dll" 26
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORDEPLOY).lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSERVER).lnk" "$INSTDIR\WeaselServer.exe" "" "$INSTDIR\WeaselServer.exe" 0
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/userdir" "$SYSDIR\shell32.dll" 126
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\WeaselServer.exe" "/weaseldir" "$SYSDIR\shell32.dll" 19
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUPDATER).lnk" "$INSTDIR\WeaselServer.exe" "/update" "$SYSDIR\shell32.dll" 13
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORSETUP).lnk" "$INSTDIR\WeaselSetup.exe" "" "$SYSDIR\shell32.dll" 162
-  CreateShortCut "$SMPROGRAMS\$(DISPLAYNAME)\$(LNKFORUNINSTALL).lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
+  CreateDirectory "$SMPROGRAMS\${START_MENU_DIR}"
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORMANUAL).lnk" "$INSTDIR\README.txt"
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORDICT).lnk" "$INSTDIR\WeaselDeployer.exe" "/dict" "$SYSDIR\shell32.dll" 6
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSYNC).lnk" "$INSTDIR\WeaselDeployer.exe" "/sync" "$SYSDIR\shell32.dll" 26
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORDEPLOY).lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSERVER).lnk" "$INSTDIR\${SERVER_NAME}" "" "$INSTDIR\${SERVER_NAME}" 0
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORUSERFOLDER).lnk" "$INSTDIR\${SERVER_NAME}" "/userdir" "$SYSDIR\shell32.dll" 126
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORAPPFOLDER).lnk" "$INSTDIR\${SERVER_NAME}" "/weaseldir" "$SYSDIR\shell32.dll" 19
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORUPDATER).lnk" "$INSTDIR\${SERVER_NAME}" "/update" "$SYSDIR\shell32.dll" 13
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSETUP).lnk" "$INSTDIR\WeaselSetup.exe" "" "$SYSDIR\shell32.dll" 162
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORUNINSTALL).lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
 
 SectionEnd
 
@@ -427,23 +498,46 @@ SectionEnd
 
 ; Uninstaller
 
+!if ${RIMEFLOW_BUILD} == 1
+Function un.onInit
+  !insertmacro GetRimeFlowProgramDir $R1
+  !insertmacro RequireRealDirectory "$R1"
+  StrCpy $R1 "$R1\input-method"
+  ReadRegStr $R0 HKLM "${REG_UNINST_KEY}" "InstallLocation"
+  ${If} $R0 != $R1
+  ${OrIf} $INSTDIR != $R1
+    SetErrorLevel 1
+    Abort "RimeFlow uninstaller does not match the registered installation."
+  ${EndIf}
+  !insertmacro RequireRealDirectory "$INSTDIR"
+FunctionEnd
+!endif
+
 Section "Uninstall"
 
-  ExecWait '"$INSTDIR\WeaselServer.exe" /quit'
+  ExecWait '"$INSTDIR\${SERVER_NAME}" /quit'
 
   ExecWait '"$INSTDIR\WeaselSetup.exe" /u' $R3
+!if ${RIMEFLOW_BUILD} == 1
+  ${If} $R3 != 0
+    SetErrorLevel $R3
+    Abort "RimeFlow TSF unregistration failed."
+  ${EndIf}
+!endif
 
   ; Remove registry keys
-  DeleteRegKey HKLM SOFTWARE\Rime\Weasel
+  DeleteRegKey HKLM "${CONFIG_REG_KEY}"
+!if ${RIMEFLOW_BUILD} != 1
   DeleteRegKey /ifempty HKLM SOFTWARE\Rime
-  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Weasel"
+!endif
+  DeleteRegKey HKLM "${REG_UNINST_KEY}"
   ; don't redirect on 64 bit system for auto run setting
   ${If} ${IsNativeARM64}
     SetRegView 64
   ${ElseIf} ${IsNativeAMD64}
     SetRegView 64
   ${Endif}
-  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "WeaselServer"
+  DeleteRegValue HKLM "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCT_KEY}Server"
 
   ; Remove files and uninstaller
   SetOutPath $TEMP
@@ -464,8 +558,8 @@ Section "Uninstall"
   StrCpy $R3 1
 uninstall_files_clean:
   SetShellVarContext all
-  Delete  "$SMPROGRAMS\$(DISPLAYNAME)\*.*"
-  RMDir  "$SMPROGRAMS\$(DISPLAYNAME)"
+  Delete  "$SMPROGRAMS\${START_MENU_DIR}\*.*"
+  RMDir  "$SMPROGRAMS\${START_MENU_DIR}"
 
   StrCmp $R3 0 +2
     SetErrorLevel $R3

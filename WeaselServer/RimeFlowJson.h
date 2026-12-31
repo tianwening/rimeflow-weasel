@@ -13,14 +13,14 @@ namespace json {
 
 class Value {
  public:
-  enum class Type { Null, Bool, Int, Double, String, Array, Object };
+  enum class Type { Null, Boolean, Int, Double, String, Array, Object };
 
   using Array = std::vector<Value>;
   using Object = std::map<std::string, Value>;
 
   Value() : type_(Type::Null) {}
   Value(std::nullptr_t) : type_(Type::Null) {}
-  Value(bool value) : type_(Type::Bool), bool_val_(value) {}
+  Value(bool value) : type_(Type::Boolean), bool_val_(value) {}
   Value(int value) : type_(Type::Int), int_val_(value) {}
   Value(int64_t value) : type_(Type::Int), int_val_(value) {}
   Value(uint64_t value)
@@ -34,7 +34,7 @@ class Value {
 
   Type type() const { return type_; }
   bool is_null() const { return type_ == Type::Null; }
-  bool is_bool() const { return type_ == Type::Bool; }
+  bool is_bool() const { return type_ == Type::Boolean; }
   bool is_number() const {
     return type_ == Type::Int || type_ == Type::Double;
   }
@@ -43,7 +43,7 @@ class Value {
   bool is_object() const { return type_ == Type::Object; }
 
   bool as_bool(bool fallback = false) const {
-    return type_ == Type::Bool ? bool_val_ : fallback;
+    return type_ == Type::Boolean ? bool_val_ : fallback;
   }
 
   int64_t as_int(int64_t fallback = 0) const {
@@ -174,7 +174,7 @@ class Value {
       case Type::Null:
         out.append("null");
         break;
-      case Type::Bool:
+      case Type::Boolean:
         out.append(bool_val_ ? "true" : "false");
         break;
       case Type::Int:

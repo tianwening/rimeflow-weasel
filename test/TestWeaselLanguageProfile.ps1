@@ -149,24 +149,24 @@ function Set-WinUserLanguageList($LanguageList, [switch]$Force) {
 }
 
 $testState = @{ Languages = New-WinUserLanguageList 'zh-CN'; Writes = 0 }
-& $scriptPath -Tip $tipHans
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel
 Assert-Test ($LASTEXITCODE -eq 0) 'A successful update returned a failure code.'
 Assert-Test ($testState.Writes -eq 1) 'A changed language list was not written.'
-& $scriptPath -Tip $tipHans
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel
 Assert-Test ($LASTEXITCODE -eq 0) 'An unchanged list returned a failure code.'
 Assert-Test ($testState.Writes -eq 1) 'An unchanged language list was written.'
-& $scriptPath -Tip $tipHant
+& $scriptPath -Tip $tipHant -MigrateLegacyWeasel
 Assert-Test ($LASTEXITCODE -eq 2) 'A missing language did not return exit code 2.'
 Assert-Test ($testState.Writes -eq 1) 'A missing language caused a write.'
-& $scriptPath -Tip $tipHans -Uninstall
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel -Uninstall
 Assert-Test ($LASTEXITCODE -eq 0) 'Uninstall returned a failure code.'
 Assert-Test ($testState.Writes -eq 2) 'Uninstall did not write the updated list.'
-& $scriptPath -Tip $tipHans -Uninstall
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel -Uninstall
 Assert-Test ($LASTEXITCODE -eq 0) 'Repeated uninstall returned a failure code.'
 Assert-Test ($testState.Writes -eq 2) 'Repeated uninstall caused a write.'
 
 $testState.Languages = New-WinUserLanguageList 'en-US'
-& $scriptPath -Tip $tipHans
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel
 Assert-Test ($LASTEXITCODE -eq 2) 'An English-only list was treated as Chinese.'
 Assert-Test ($testState.Languages.Count -eq 1) 'A missing Chinese language was created.'
 Assert-Test ($testState.Writes -eq 2) 'An English-only language list was written.'
@@ -180,13 +180,13 @@ $testState = @{
   Removed = @()
   Writes = 0
 }
-& $scriptPath -Tip $tipHans
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel
 Assert-Test ($testState.Languages[0].InputMethodTips[0] -eq $tipHans) `
   'The legacy input method was not migrated.'
 Assert-Test ($testState.DefaultTip -eq $tipHans) 'The legacy default input method was not migrated.'
 Assert-Test ($testState.Removed.Count -eq 0) 'Migration removed the shared legacy registration.'
 $testState.DefaultTip = '0804:E0FE0804'
-& $scriptPath -Tip $tipHans -Uninstall
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel -Uninstall
 Assert-Test (-not $testState.DefaultTip) 'Uninstall left an obsolete default input method override.'
 Assert-Test ($testState.Removed -contains $layout.PSPath) 'Uninstall left the shared legacy registration.'
 
@@ -198,7 +198,7 @@ $testState.Registry = @{
 }
 $testState.Languages = @((New-TestLanguage 'zh-CN' @('0804:DFFE0804')))
 $testState.ReuseAlias = $true
-& $scriptPath -Tip $tipHans
+& $scriptPath -Tip $tipHans -MigrateLegacyWeasel
 Assert-Test ($testState.Registry[$preloadPath].Values['2'] -eq 'DFFE0804') `
   'Migration removed a preloaded alias that Windows reused for another keyboard.'
 $testState.Registry = @{}
@@ -208,7 +208,7 @@ $testState.Languages = @((New-TestLanguage 'zh-CN' @('0804:E0FE0804')))
 $testState.LoseLanguage = $true
 $testState.Removed = @()
 try {
-  & $scriptPath -Tip $tipHans
+  & $scriptPath -Tip $tipHans -MigrateLegacyWeasel
   throw 'An unsuccessful migration was accepted.'
 } catch {
   Assert-Test ($_.Exception.Message -like 'Input methods changed unexpectedly*') `
@@ -216,11 +216,41 @@ try {
 }
 Assert-Test ($testState.Removed.Count -eq 0) 'A failed migration removed the legacy registration.'
 
+$flowHans = '0804:{EA3DEE4A-B8FB-4116-81F6-FF8267649AC3}{4FC5CE65-46DD-4D89-8504-A04E69F06191}'
+$existingTips = @($tipHans, '0804:E0FE0804', $tipPinyin)
+$testState = @{
+  Languages = @((New-TestLanguage 'zh-CN' $existingTips))
+  Layouts = @($layout)
+  DefaultTip = $tipHans
+  Removed = @()
+  Writes = 0
+}
+& $scriptPath -Tip $flowHans
+Assert-Test ($LASTEXITCODE -eq 0) 'The RimeFlow input profile could not be added.'
+Assert-Test (($testState.Languages[0].InputMethodTips -join ',') -eq (($existingTips + $flowHans) -join ',')) `
+  'Installing RimeFlow changed or reordered a Weasel or Microsoft profile.'
+& $scriptPath -Tip $flowHans
+Assert-Test ($LASTEXITCODE -eq 0 -and $testState.Writes -eq 1) 'RimeFlow wrote an already unchanged language list.'
+& $scriptPath -Tip $flowHans -Uninstall
+Assert-Test ($LASTEXITCODE -eq 0) 'The RimeFlow input profile could not be removed.'
+Assert-Test (($testState.Languages[0].InputMethodTips -join ',') -eq ($existingTips -join ',')) `
+  'Removing RimeFlow changed an existing input profile.'
+Assert-Test ($testState.Removed.Count -eq 0 -and $testState.DefaultTip -eq $tipHans) `
+  'RimeFlow changed the active default or a legacy layout.'
+$legacyBlocked = $false
+try {
+  & $scriptPath -Tip $flowHans -MigrateLegacyWeasel
+} catch {
+  $legacyBlocked = $true
+}
+Assert-Test $legacyBlocked 'RimeFlow was permitted to run the Weasel migration.'
+Write-Host 'RimeFlow coexistence language profile tests passed.'
+
 $testState.Layouts = @()
 $testState.Languages = New-WinUserLanguageList 'zh-CN'
 function Set-WinUserLanguageList { throw 'Language list write failed.' }
 try {
-  & $scriptPath -Tip $tipHans
+  & $scriptPath -Tip $tipHans -MigrateLegacyWeasel
   throw 'A write failure was ignored.'
 } catch {
   Assert-Test ($_.Exception.Message -eq 'Language list write failed.') `

@@ -79,6 +79,11 @@ static void BuildGlobalObjects() {
 }
 
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppvObject) {
+  if (!ppvObject)
+    return E_POINTER;
+  *ppvObject = nullptr;
+  if (!IsEqualCLSID(rclsid, c_clsidTextService))
+    return CLASS_E_CLASSNOTAVAILABLE;
   if (g_classFactory == NULL) {
     EnterCriticalSection(&g_cs);
     if (g_classFactory == NULL)

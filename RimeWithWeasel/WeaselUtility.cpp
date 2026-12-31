@@ -1,11 +1,12 @@
 #include "stdafx.h"
 #include <filesystem>
 #include <string>
+#include <stdexcept>
 #include <WeaselUtility.h>
 
 fs::path WeaselUserDataPath() {
   WCHAR _path[MAX_PATH] = {0};
-  const WCHAR KEY[] = L"Software\\Rime\\Weasel";
+  const WCHAR KEY[] = WEASEL_REG_KEY;
   HKEY hKey;
   LSTATUS ret = RegOpenKey(HKEY_CURRENT_USER, KEY, &hKey);
   if (ret == ERROR_SUCCESS) {
@@ -16,11 +17,19 @@ fs::path WeaselUserDataPath() {
         RegQueryValueEx(hKey, L"RimeUserDir", NULL, &type, (LPBYTE)_path, &len);
     RegCloseKey(hKey);
     if (ret == ERROR_SUCCESS && type == REG_SZ && _path[0]) {
+#ifdef RIMEFLOW_BUILD
+      if (!IsRimeFlowUserDirectoryIsolated(_path))
+        throw std::runtime_error("RimeFlow and Weasel need separate user directories");
+#endif
       return fs::path(_path);
     }
   }
   // default location
-  ExpandEnvironmentStringsW(L"%AppData%\\Rime", _path, _countof(_path));
+  ExpandEnvironmentStringsW(WEASEL_USER_DATA, _path, _countof(_path));
+#ifdef RIMEFLOW_BUILD
+  if (!IsRimeFlowUserDirectoryIsolated(_path))
+    throw std::runtime_error("RimeFlow and Weasel need separate user directories");
+#endif
   return fs::path(_path);
 }
 

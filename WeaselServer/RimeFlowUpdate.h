@@ -13,7 +13,7 @@ namespace update {
 constexpr const char* kAppcastUrl =
     "https://github.com/tianwening/rimeflow/releases/latest/download/windows-appcast.xml";
 constexpr const char* kEdDsaPublicKey = "CV+nQ1ugrGf8bJ8ABxbFptngaThnZBNXTcufMMtMdE8=";
-constexpr const char* kRegistryPath = "Software\\Rime\\Weasel\\Updates";
+constexpr const char* kRegistryPath = WEASEL_UPDATES_KEY;
 
 inline std::wstring GetBuildVersionWide() {
 #ifdef FILE_VERSION

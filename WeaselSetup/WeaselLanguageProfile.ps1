@@ -5,6 +5,8 @@ param(
 
   [switch]$Uninstall,
 
+  [switch]$MigrateLegacyWeasel,
+
   [switch]$Library
 )
 
@@ -71,6 +73,23 @@ function Update-WeaselLanguageList(
 
 if ($Library) {
   return
+}
+
+if (-not $MigrateLegacyWeasel) {
+  $languageList = Get-WinUserLanguageList
+  $result = Update-WeaselLanguageList $languageList $Tip -Remove:$Uninstall
+  if ($result -eq 2) {
+    exit 2
+  }
+  if ($result) {
+    Set-WinUserLanguageList -LanguageList $languageList -Force
+  }
+  exit 0
+}
+
+if (($Tip -split ':', 2)[1] -ine
+    '{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}') {
+  throw 'Legacy Weasel layouts can only be migrated by the Weasel input profile.'
 }
 
 $legacyLayouts = @(Get-ChildItem `

@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include <WeaselConstants.h>
 #include <atomic>
 #include <filesystem>
 #include <string>
@@ -38,7 +39,7 @@ std::filesystem::path WeaselUserDataPath();
 inline fs::path WeaselLogPath() {
   WCHAR _path[MAX_PATH] = {0};
   // default location
-  ExpandEnvironmentStringsW(L"%TEMP%\\rime.weasel", _path, _countof(_path));
+  ExpandEnvironmentStringsW(WEASEL_LOG_PATH, _path, _countof(_path));
   fs::path path = fs::path(_path);
   if (!fs::exists(path)) {
     fs::create_directories(path);
@@ -188,6 +189,11 @@ inline std::basic_string<CharT> unescape_string(
 std::string GetCustomResource(const char* name, const char* type);
 
 inline std::wstring get_weasel_ime_name() {
+#ifdef RIMEFLOW_BUILD
+  return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE
+             ? L"行云笺"
+             : L"RimeFlow";
+#else
   LANGID langId = GetUserDefaultUILanguage();
 
   if (langId == MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL) ||
@@ -199,6 +205,7 @@ inline std::wstring get_weasel_ime_name() {
   } else {
     return L"Weasel";
   }
+#endif
 }
 
 inline LONG RegGetStringValue(HKEY key,
@@ -206,7 +213,7 @@ inline LONG RegGetStringValue(HKEY key,
                               LPCWSTR lpValue,
                               std::wstring& value) {
   TCHAR szValue[MAX_PATH];
-  DWORD dwBufLen = MAX_PATH;
+  DWORD dwBufLen = sizeof(szValue);
 
   LONG lRes = RegGetValue(key, lpSubKey, lpValue, RRF_RT_REG_SZ, NULL, szValue,
                           &dwBufLen);
@@ -216,9 +223,48 @@ inline LONG RegGetStringValue(HKEY key,
   return lRes;
 }
 
+#ifdef RIMEFLOW_BUILD
+inline bool IsRimeFlowUserDirectoryIsolated(const fs::path& candidate) {
+  const auto contains = [](const fs::path& root, const fs::path& path) {
+    auto component = path.begin();
+    for (const auto& part : root) {
+      if (component == path.end() || _wcsicmp(part.c_str(), component->c_str()))
+        return false;
+      ++component;
+    }
+    return true;
+  };
+  std::error_code error;
+  if (!candidate.is_absolute())
+    return false;
+  const auto resolved = fs::weakly_canonical(candidate, error);
+  if (error)
+    return false;
+
+  WCHAR upstreamDefault[MAX_PATH] = {};
+  const DWORD length = ExpandEnvironmentStringsW(
+      L"%AppData%\\Rime", upstreamDefault, _countof(upstreamDefault));
+  if (!length || length > _countof(upstreamDefault))
+    return false;
+  const auto overlaps = [&](const fs::path& upstream) {
+    const auto path = fs::weakly_canonical(upstream, error);
+    return error || contains(path, resolved) || contains(resolved, path);
+  };
+  if (overlaps(upstreamDefault))
+    return false;
+
+  std::wstring configured;
+  if (RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel",
+                        L"RimeUserDir", configured) == ERROR_SUCCESS &&
+      !configured.empty() && overlaps(configured))
+    return false;
+  return true;
+}
+#endif
+
 inline LANGID get_language_id() {
   std::wstring lang{};
-  if (RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel",
+  if (RegGetStringValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                         L"Language", lang) == ERROR_SUCCESS) {
     if (lang == L"chs")
       return MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED);
@@ -262,7 +308,7 @@ inline void SetWeaselLogLevel(int level) {
 }
 
 inline void LoadWeaselLogLevelFromRegistry() {
-  constexpr const LPCWSTR key = L"Software\\Rime\\Weasel";
+  constexpr const LPCWSTR key = WEASEL_REG_KEY;
   constexpr const LPCWSTR value = L"LogLevel";
   DWORD type = 0;
   DWORD data = 0;

@@ -1,0 +1,5 @@
+EXPORTS
+	DllGetClassObject = rimeflowx64.dll.DllGetClassObject
+	DllCanUnloadNow = rimeflowx64.dll.DllCanUnloadNow
+	DllRegisterServer = rimeflowx64.dll.DllRegisterServer
+	DllUnregisterServer = rimeflowx64.dll.DllUnregisterServer

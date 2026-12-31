@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include <WeaselConstants.h>
+#include <WeaselProductGuids.h>
 
 #define TEXTSERVICE_LANGID_HANT \
   MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL)
@@ -28,14 +29,6 @@ extern LONG g_cRefDll;
 
 extern CRITICAL_SECTION g_cs;
 
-extern const CLSID c_clsidTextService;
-
-extern const GUID c_guidProfile;
-
-extern const GUID c_guidLangBarItemButton;
-
-extern const GUID c_guidDisplayAttributeInput;
-
 #ifndef TF_IPP_CAPS_IMMERSIVESUPPORT
 
 #define WEASEL_USING_OLDER_TSF_SDK
@@ -51,4 +44,3 @@ extern const GUID GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT;
 #endif
 
 extern const GUID GUID_LBI_INPUTMODE;
-extern const GUID GUID_IME_MODE_PRESERVED_KEY;

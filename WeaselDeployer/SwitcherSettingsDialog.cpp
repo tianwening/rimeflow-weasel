@@ -121,9 +121,9 @@ LRESULT SwitcherSettingsDialog::OnGetSchemata(WORD, WORD, HWND hWndCtl, BOOL&) {
   HKEY hKey;
   std::wstring hPath;
   if (is_wow64())
-    hPath = _T("Software\\WOW6432Node\\Rime\\Weasel");
+    hPath = WEASEL_REG_KEY_32;
   else
-    hPath = _T("Software\\Rime\\Weasel");
+    hPath = WEASEL_REG_KEY;
   LSTATUS ret = RegOpenKey(HKEY_LOCAL_MACHINE, hPath.c_str(), &hKey);
   if (ret == ERROR_SUCCESS) {
     WCHAR value[MAX_PATH];
@@ -209,7 +209,7 @@ LRESULT SwitcherSettingsDialog::OnSchemaListItemChanged(int, LPNMHDR p, BOOL&) {
 void SwitcherSettingsDialog::CreateAppRulesButton() {
   const bool english = PRIMARYLANGID(get_language_id()) == LANG_ENGLISH;
   RECT rect = english ? RECT{103, 169, 222, 183} : RECT{189, 169, 308, 183};
-  MapDialogRect(m_hWnd, &rect);
+  ::MapDialogRect(m_hWnd, &rect);
   const wchar_t* label =
       english ? L"Application rules..." : L"按应用输入规则...";
   HWND button = CreateWindowExW(

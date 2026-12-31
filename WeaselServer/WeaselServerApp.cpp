@@ -41,7 +41,7 @@ int WeaselServerApp::Run() {
     win_sparkle_init();
   }
 #else
-  win_sparkle_set_registry_path("Software\\Rime\\Weasel\\Updates");
+  win_sparkle_set_registry_path(WEASEL_UPDATES_KEY);
   if (GetThreadUILanguage() ==
       MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL))
     win_sparkle_set_lang("zh-TW");

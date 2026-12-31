@@ -42,7 +42,8 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
 
   return nRet;
 }
-int install(const std::wstring& profile, bool silent);
+int install(const std::wstring& profile, bool silent,
+            const std::wstring& user_dir = {});
 int uninstall(bool silent);
 bool has_installed();
 
@@ -60,7 +61,7 @@ static int CustomInstall(bool installing) {
   bool silent = false;
   std::wstring user_dir;
 
-  const WCHAR KEY[] = L"Software\\Rime\\Weasel";
+  const WCHAR KEY[] = WEASEL_REG_KEY;
   HKEY hKey;
   LSTATUS ret = RegOpenKey(HKEY_CURRENT_USER, KEY, &hKey);
   if (ret == ERROR_SUCCESS) {
@@ -105,16 +106,23 @@ static int CustomInstall(bool installing) {
       _has_installed = dlg.installed;
     }
   }
-  if (!_has_installed)
-    if (0 != install(profile, silent))
-      return 1;
-
   if (user_dir.empty()) {
     // default user dir %APPDATA%\Rime
     WCHAR _path[MAX_PATH] = {0};
-    ExpandEnvironmentStringsW(L"%APPDATA%\\Rime", _path, _countof(_path));
+    ExpandEnvironmentStringsW(WEASEL_USER_DATA, _path, _countof(_path));
     user_dir = std::wstring(_path);
   }
+#ifdef RIMEFLOW_BUILD
+  if (!IsRimeFlowUserDirectoryIsolated(user_dir)) {
+    MessageBoxW(NULL, L"行云笺和小狼毫必须使用不同的用户目录。", L"RimeFlow",
+                MB_ICONERROR | MB_OK);
+    return 1;
+  }
+#endif
+  if (!_has_installed)
+    if (0 != install(profile, silent, user_dir))
+      return 1;
+
   ret = SetRegKeyValue(HKEY_CURRENT_USER, KEY, L"RimeUserDir", user_dir.c_str(),
                        REG_SZ, false);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
@@ -140,10 +148,10 @@ static int CustomInstall(bool installing) {
   if (_has_installed) {
     std::wstring dir(install_dir());
     std::thread th([dir]() {
-      ShellExecuteW(NULL, NULL, (dir + L"\\WeaselServer.exe").c_str(), L"/q",
+      ShellExecuteW(NULL, NULL, (dir + L"\\" WEASEL_SERVER_FILE).c_str(), L"/q",
                     NULL, SW_SHOWNORMAL);
       Sleep(500);
-      ShellExecuteW(NULL, NULL, (dir + L"\\WeaselServer.exe").c_str(), L"",
+      ShellExecuteW(NULL, NULL, (dir + L"\\" WEASEL_SERVER_FILE).c_str(), L"",
                     NULL, SW_SHOWNORMAL);
       Sleep(500);
       ShellExecuteW(NULL, NULL, (dir + L"\\WeaselDeployer.exe").c_str(),
@@ -205,45 +213,59 @@ static int Run(LPTSTR lpCmdLine) {
       return RestartAsAdmin(lpCmdLine);
   }
 
+#ifdef RIMEFLOW_BUILD
+  if (auto path = GetParamByPrefix(lpCmdLine, L"/validate-userdir:")) {
+    std::wstring directory(path);
+    if (directory.size() > 1 && directory.front() == L'"' &&
+        directory.back() == L'"') {
+      directory = directory.substr(1, directory.size() - 2);
+    }
+    return IsRimeFlowUserDirectoryIsolated(directory) ? 0 : ERROR_INVALID_PARAMETER;
+  }
+#endif
   if (auto res = GetParamByPrefix(lpCmdLine, L"/userdir:")) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+#ifdef RIMEFLOW_BUILD
+    if (!IsRimeFlowUserDirectoryIsolated(res))
+      return ERROR_INVALID_PARAMETER;
+#endif
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"RimeUserDir", res, REG_SZ);
   }
 
   if (!wcscmp(L"/ls", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"Language", L"chs", REG_SZ);
   } else if (!wcscmp(L"/lt", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"Language", L"cht", REG_SZ);
   } else if (!wcscmp(L"/le", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"Language", L"eng", REG_SZ);
   }
 
   if (!wcscmp(L"/eu", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel\\Updates",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY L"\\Updates",
                           L"CheckForUpdates", L"1", REG_SZ);
   }
   if (!wcscmp(L"/du", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel\\Updates",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY L"\\Updates",
                           L"CheckForUpdates", L"0", REG_SZ);
   }
 
   if (!wcscmp(L"/toggleime", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"ToggleImeOnOpenClose", L"yes", REG_SZ);
   }
   if (!wcscmp(L"/toggleascii", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"ToggleImeOnOpenClose", L"no", REG_SZ);
   }
   if (!wcscmp(L"/testing", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"UpdateChannel", L"testing", REG_SZ);
   }
   if (!wcscmp(L"/release", lpCmdLine)) {
-    return SetRegKeyValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
+    return SetRegKeyValue(HKEY_CURRENT_USER, WEASEL_REG_KEY,
                           L"UpdateChannel", L"release", REG_SZ);
   }
 

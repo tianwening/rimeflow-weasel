@@ -226,8 +226,14 @@ if %build_arm64% == 1 (
   if errorlevel 1 goto error
 )
 
+if not "%RIMEFLOW_BUILD%"=="1" set RIMEFLOW_BUILD=0
 if %build_installer% == 1 (
+  if "%RIMEFLOW_BUILD%"=="1" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\verify-rimeflow-identity.ps1 -OutputDirectory "%WEASEL_ROOT%\output" -Makensis "%ProgramFiles(x86)%\NSIS\Bin\makensis.exe"
+    if errorlevel 1 goto error
+  )
   "%ProgramFiles(x86)%"\NSIS\Bin\makensis.exe ^
+  /DRIMEFLOW_BUILD=%RIMEFLOW_BUILD% ^
   /DWEASEL_VERSION=%WEASEL_VERSION% ^
   /DWEASEL_BUILD=%WEASEL_BUILD% ^
   /DPRODUCT_VERSION=%PRODUCT_VERSION% ^

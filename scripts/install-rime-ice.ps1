@@ -57,3 +57,15 @@ $metadata = Join-Path $sourceRoot ".rimeflow"
 if ($LicenseDestination -and (Test-Path -LiteralPath $metadata -PathType Container)) {
   Copy-FileTree -From $metadata -To $LicenseDestination
 }
+
+$catalog = Join-Path $metadata "dictionaries.json"
+if (-not (Test-Path -LiteralPath $catalog -PathType Leaf)) {
+  throw "prepared rime-ice metadata is missing dictionaries.json: $catalog"
+}
+$catalogDirectory = Join-Path $Destination "rimeflow"
+[System.IO.Directory]::CreateDirectory($catalogDirectory) | Out-Null
+[System.IO.File]::Copy(
+  $catalog,
+  (Join-Path $catalogDirectory "dictionaries.json"),
+  $true
+)

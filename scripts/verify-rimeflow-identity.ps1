@@ -54,6 +54,38 @@ if (Test-Path -LiteralPath (Join-Path $OutputDirectory $wrapper)) {
   Require-Bytes $payload 'rimeflowARM64.dll' 'weaselARM64.dll' $wrapper
   Require-Bytes $payload 'rimeflowx64.dll' 'weaselx64.dll' $wrapper
 }
+
+$settingsUiDir = Join-Path $OutputDirectory 'data\settings-ui\v1'
+foreach ($name in @('index.html', 'manifest.json')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $settingsUiDir $name) -PathType Leaf)) {
+    throw "Missing shared settings UI payload: data\settings-ui\v1\$name"
+  }
+}
+$manifestPath = Join-Path $settingsUiDir 'manifest.json'
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($manifest.schemaVersion -ne 1 -or $manifest.artifact -ne 'index.html') {
+  throw 'Shared settings UI manifest is invalid.'
+}
+$indexPath = Join-Path $settingsUiDir 'index.html'
+$indexBytes = [IO.File]::ReadAllBytes($indexPath)
+$sha = [Security.Cryptography.SHA256]::Create()
+$indexHash = ([BitConverter]::ToString($sha.ComputeHash($indexBytes)) -replace '-', '').ToLowerInvariant()
+if ($indexBytes.Length -ne $manifest.bytes -or $indexHash -ne $manifest.sha256.ToLowerInvariant()) {
+  throw 'Shared settings UI artifact does not match its manifest.'
+}
+$lockPath = Join-Path $PSScriptRoot '..\RimeFlowSettingsUI.lock.json'
+if (Test-Path -LiteralPath $lockPath -PathType Leaf) {
+  $lock = Get-Content -LiteralPath $lockPath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($lock.version -ne $manifest.version -or $lock.sha256 -ne $manifest.sha256 -or
+      $lock.bytes -ne $manifest.bytes) {
+    throw 'Shared settings UI manifest does not match RimeFlowSettingsUI.lock.json.'
+  }
+}
+foreach ($loader in @('WebView2Loader.dll', 'Win32\WebView2Loader.dll')) {
+  if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $loader) -PathType Leaf)) {
+    throw "Missing WebView2 loader payload: $loader"
+  }
+}
 Write-Host 'Verified RimeFlow TSF, setup and IPC identities in the Windows payload.'
 
 if ($Makensis) {

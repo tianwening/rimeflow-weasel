@@ -4,6 +4,7 @@
     <ClCompile>
       <PreprocessorDefinitions>RIMEFLOW_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>$(MSBuildProjectDirectory)\..\WeaselDeployer;$(MSBuildProjectDirectory)\..\third_party\webview2\1.0.3595.46\build\native\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions>RIMEFLOW_BUILD=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>

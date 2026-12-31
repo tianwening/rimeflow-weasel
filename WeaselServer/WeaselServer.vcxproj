@@ -496,6 +496,19 @@
     <ClCompile Include="WeaselTrayIcon.cpp" />
     <ClCompile Include="RimeFlowSyncService.cpp" />
     <ClCompile Include="RimeFlowSyncDialogs.cpp" />
+    <ClCompile Include="RimeFlowAppearanceSession.cpp" />
+    <ClCompile Include="RimeFlowSettingsAppearance.cpp" />
+    <ClCompile Include="RimeFlowSettingsClipboard.cpp" />
+    <ClCompile Include="RimeFlowSettingsDictionaries.cpp" />
+    <ClCompile Include="RimeFlowSettingsRules.cpp" />
+    <ClCompile Include="RimeFlowSettingsTheme.cpp" />
+    <ClCompile Include="RimeFlowSettingsSharedBridge.cpp" />
+    <ClCompile Include="RimeFlowSettingsWebView.cpp" />
+    <ClCompile Include="RimeFlowSettingsWindow.cpp" />
+    <ClCompile Include="..\WeaselDeployer\UIStyleSettings.cpp" Condition="'$(RIMEFLOW_BUILD)' == '1'">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(SolutionDir)\WeaselDeployer</AdditionalIncludeDirectories>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="RimeFlowCoreLoader.h" />
@@ -505,6 +518,13 @@
     <ClInclude Include="RimeFlowSyncDialogs.h" />
     <ClInclude Include="RimeFlowTrayMenu.h" />
     <ClInclude Include="RimeFlowWinHttp.h" />
+    <ClInclude Include="RimeFlowAppearanceSession.h" />
+    <ClInclude Include="RimeFlowManagedDictionary.h" />
+    <ClInclude Include="RimeFlowSettingsInternal.h" />
+    <ClInclude Include="RimeFlowSettingsTheme.h" />
+    <ClInclude Include="RimeFlowSettingsWebView.h" />
+    <ClInclude Include="RimeFlowSettingsVisual.h" />
+    <ClInclude Include="RimeFlowSettingsWindow.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="SystemTraySDK.h" />

@@ -4,16 +4,56 @@
 #include <WeaselStyleColor.h>
 #include "UIStyleSettings.h"
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 
 UIStyleSettings::UIStyleSettings() {
-  api_ = (RimeLeversApi*)rime_get_api()->find_module("levers")->get_api();
-  settings_ = api_->custom_settings_init("weasel", "Weasel::UIStyleSettings");
-  InitFontSettings();
+  RimeApi* rime = rime_get_api();
+  RimeModule* levers = rime ? rime->find_module("levers") : nullptr;
+  api_ = levers ? (RimeLeversApi*)levers->get_api() : nullptr;
+  settings_ =
+      api_ ? api_->custom_settings_init("weasel", "Weasel::UIStyleSettings")
+           : nullptr;
+  if (settings_) {
+    InitFontSettings();
+  }
 }
 
 UIStyleSettings::~UIStyleSettings() {
   if (api_ && settings_)
     api_->custom_settings_destroy(settings_);
+}
+
+bool UIStyleSettings::Load() {
+  if (!api_ || !settings_)
+    return false;
+  if (!api_->load_settings(settings_))
+    return false;
+  preview_color_scheme_.clear();
+  preview_color_overrides_.clear();
+  preview_style_overrides_.clear();
+  InitFontSettings();
+  return true;
+}
+
+bool UIStyleSettings::Reload() {
+  return Load();
+}
+
+bool UIStyleSettings::SaveSettings() {
+  if (!api_ || !settings_)
+    return false;
+  if (!api_->settings_is_modified(settings_))
+    return true;
+  return api_->save_settings(settings_) != False;
+}
+
+bool UIStyleSettings::HasPendingChanges() {
+  return api_ && settings_ && api_->settings_is_modified(settings_) != False;
+}
+
+void UIStyleSettings::DiscardPendingChanges() {
+  Load();
 }
 
 void UIStyleSettings::InitFontSettings() {
@@ -722,4 +762,166 @@ bool UIStyleSettings::ApplyStylePatches() {
     }
   }
   return true;
+}
+
+bool UIStyleSettings::SetCustomString(const std::string& key,
+                                      const std::string& value) {
+  return api_ && settings_ &&
+         api_->customize_string(settings_, key.c_str(), value.c_str()) != False;
+}
+
+bool UIStyleSettings::SetCustomInt(const std::string& key, int value) {
+  return api_ && settings_ &&
+         api_->customize_int(settings_, key.c_str(), value) != False;
+}
+
+bool UIStyleSettings::SetCustomBool(const std::string& key, bool value) {
+  return api_ && settings_ &&
+         api_->customize_bool(settings_, key.c_str(), value ? True : False) !=
+             False;
+}
+
+bool UIStyleSettings::SetCustomMap(
+    const std::string& key,
+    const std::map<std::string, std::string>& values) {
+  if (!api_ || !settings_ || !api_->customize_item) {
+    return false;
+  }
+  RimeConfig config = {};
+  RimeApi* rime = rime_get_api();
+  if (!rime || !rime->config_init || !rime->config_init(&config)) {
+    return false;
+  }
+  bool ok = true;
+  for (const auto& item : values) {
+    if (!rime->config_set_string(&config, item.first.c_str(),
+                                 item.second.c_str())) {
+      ok = false;
+      break;
+    }
+  }
+  if (ok) {
+    ok = api_->customize_item(settings_, key.c_str(), &config) != False;
+  }
+  if (rime->config_close) {
+    rime->config_close(&config);
+  }
+  return ok;
+}
+
+bool UIStyleSettings::RemoveCustomKey(const std::string& key) {
+  return api_ && settings_ && api_->customize_item &&
+         api_->customize_item(settings_, key.c_str(), nullptr) != False;
+}
+
+void UIStyleSettings::SetPreviewSchemeValues(
+    const std::string& scheme_id,
+    const std::map<std::string, std::string>& values) {
+  preview_color_overrides_[scheme_id] = values;
+}
+
+std::map<std::string, std::string> UIStyleSettings::LoadBaseStyleDefaults()
+    const {
+  std::map<std::string, std::string> result;
+  RimeApi* rime = rime_get_api();
+  if (!rime || !rime->config_init || !rime->config_load_string) {
+    return result;
+  }
+  std::ifstream stream(WeaselSharedDataPath() / L"weasel.yaml",
+                       std::ios::binary);
+  if (!stream) {
+    return result;
+  }
+  std::string text((std::istreambuf_iterator<char>(stream)),
+                   std::istreambuf_iterator<char>());
+  RimeConfig config = {};
+  if (!rime->config_init(&config) ||
+      !rime->config_load_string(&config, text.c_str())) {
+    return result;
+  }
+  weasel::UIStyle style;
+  LoadWeaselUIStyle(&config, style, true);
+  for (const auto& info : weasel::GetStyleKeys()) {
+    if (info.type == weasel::StyleValueType::Theme) {
+      char value[256] = {0};
+      if (rime->config_get_string(&config, info.key, value,
+                                  sizeof(value))) {
+        result[info.key] = value;
+      }
+      continue;
+    }
+    std::string value;
+    if (GetStyleFieldText(style, info.key, &value)) {
+      result[info.key] = value;
+    }
+  }
+  result["style/font_face"] = wtou8(style.font_face);
+  result["style/label_font_face"] = wtou8(style.label_font_face);
+  result["style/comment_font_face"] = wtou8(style.comment_font_face);
+  result["style/font_point"] = std::to_string(style.font_point);
+  result["style/label_font_point"] = std::to_string(style.label_font_point);
+  result["style/comment_font_point"] =
+      std::to_string(style.comment_font_point);
+  if (rime->config_close) {
+    rime->config_close(&config);
+  }
+  return result;
+}
+
+std::string UIStyleSettings::LoadBaseColorScheme() const {
+  RimeApi* rime = rime_get_api();
+  if (!rime || !rime->config_init || !rime->config_load_string) {
+    return {};
+  }
+  std::ifstream stream(WeaselSharedDataPath() / L"weasel.yaml",
+                       std::ios::binary);
+  if (!stream) {
+    return {};
+  }
+  std::string text((std::istreambuf_iterator<char>(stream)),
+                   std::istreambuf_iterator<char>());
+  RimeConfig config = {};
+  if (!rime->config_init(&config) ||
+      !rime->config_load_string(&config, text.c_str())) {
+    return {};
+  }
+  char value[256] = {0};
+  std::string result;
+  if (rime->config_get_string(&config, "style/color_scheme", value,
+                              sizeof(value))) {
+    result = value;
+  }
+  if (rime->config_close) {
+    rime->config_close(&config);
+  }
+  return result;
+}
+
+std::string UIStyleSettings::LoadBaseDarkColorScheme() const {
+  RimeApi* rime = rime_get_api();
+  if (!rime || !rime->config_init || !rime->config_load_string) {
+    return {};
+  }
+  std::ifstream stream(WeaselSharedDataPath() / L"weasel.yaml",
+                       std::ios::binary);
+  if (!stream) {
+    return {};
+  }
+  std::string text((std::istreambuf_iterator<char>(stream)),
+                   std::istreambuf_iterator<char>());
+  RimeConfig config = {};
+  if (!rime->config_init(&config) ||
+      !rime->config_load_string(&config, text.c_str())) {
+    return {};
+  }
+  char value[256] = {0};
+  std::string result;
+  if (rime->config_get_string(&config, "style/color_scheme_dark", value,
+                              sizeof(value))) {
+    result = value;
+  }
+  if (rime->config_close) {
+    rime->config_close(&config);
+  }
+  return result;
 }

@@ -296,6 +296,31 @@ void SyncService::Stop() {
   }
 }
 
+bool SyncService::ResetLocalState(std::string& error_out) {
+  const std::filesystem::path state_path =
+      store_ ? store_->path() : DpapiStateStore::DefaultStatePath();
+  Stop();
+  if (!DeleteFileW(state_path.c_str())) {
+    const DWORD code = GetLastError();
+    if (code != ERROR_FILE_NOT_FOUND && code != ERROR_PATH_NOT_FOUND) {
+      error_out = code == ERROR_ACCESS_DENIED
+                      ? "没有权限清除本地同步状态"
+                      : "无法清除本地同步状态";
+      Start();
+      return false;
+    }
+  }
+  if (!Start()) {
+    error_out = GetStatus().last_error;
+    if (error_out.empty()) {
+      error_out = "同步服务重启失败";
+    }
+    return false;
+  }
+  error_out.clear();
+  return true;
+}
+
 bool SyncService::IsCoreLoaded() const {
   return core_.IsLoaded();
 }

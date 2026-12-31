@@ -30,10 +30,43 @@ void WeaselTrayIcon::SetSyncService(rimeflow::sync::SyncService* service) {
 
 void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
 #ifdef RIMEFLOW_BUILD
-  if (!hMenu || !m_sync_service) {
+  if (!hMenu) {
     return;
   }
   const bool english = PRIMARYLANGID(get_language_id()) == LANG_ENGLISH;
+  // Unified settings entries are inserted at the top so the existing default
+  // (double-click) action opens the settings center while the old commands
+  // remain reachable below.
+  ::InsertMenuW(hMenu, 0, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_CENTER,
+                english ? L"RimeFlow Settings..." : L"行云笺设置…");
+  ::InsertMenuW(hMenu, 1, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_APPEARANCE,
+                english ? L"Appearance && skins" : L"外观与皮肤");
+  ::InsertMenuW(hMenu, 2, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_RULES,
+                english ? L"Input rules" : L"输入规则");
+  ::InsertMenuW(hMenu, 3, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_DICTIONARIES,
+                english ? L"Dictionaries" : L"词库管理");
+  ::InsertMenuW(hMenu, 4, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_CLIPBOARD,
+                english ? L"Clipboard history" : L"剪贴板历史");
+  ::InsertMenuW(hMenu, 5, MF_BYPOSITION | MF_STRING,
+                ID_RIMEFLOW_SETTINGS_DEVICES,
+                english ? L"Devices" : L"设备管理");
+  ::InsertMenuW(hMenu, 6, MF_BYPOSITION | MF_SEPARATOR, 0, nullptr);
+  // The legacy settings command now opens the same unified window; remove it
+  // so the tray menu does not show two settings entries.
+  for (int index = ::GetMenuItemCount(hMenu) - 1; index >= 0; --index) {
+    if (::GetMenuItemID(hMenu, index) == ID_WEASELTRAY_SETTINGS) {
+      ::DeleteMenu(hMenu, index, MF_BYPOSITION);
+    }
+  }
+
+  if (!m_sync_service) {
+    return;
+  }
   const auto status = m_sync_service->GetStatus();
   HMENU subMenu = ::CreatePopupMenu();
   if (!subMenu) {

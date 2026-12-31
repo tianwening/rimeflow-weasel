@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <rime_levers_api.h>
 #include <WeaselIPCData.h>
 #include <WeaselStyleKeys.h>
@@ -25,6 +26,12 @@ class UIStyleSettings {
   ~UIStyleSettings();
   UIStyleSettings(const UIStyleSettings&) = delete;
   UIStyleSettings& operator=(const UIStyleSettings&) = delete;
+  bool IsAvailable() const { return api_ != nullptr && settings_ != nullptr; }
+  bool Load();
+  bool Reload();
+  bool SaveSettings();
+  bool HasPendingChanges();
+  void DiscardPendingChanges();
   void InitFontSettings();
   bool SetFontFace(const std::string& key, const std::string& font_face);
   bool SetFontPoint(const std::string& key, int font_point);
@@ -47,6 +54,21 @@ class UIStyleSettings {
       const std::map<std::string, std::vector<ColorSettingInfo>>& originals,
       const std::string& original_color_scheme);
   bool ApplyStylePatches();
+  bool SetCustomString(const std::string& key, const std::string& value);
+  bool SetCustomInt(const std::string& key, int value);
+  bool SetCustomBool(const std::string& key, bool value);
+  bool SetCustomMap(const std::string& key,
+                    const std::map<std::string, std::string>& values);
+  bool RemoveCustomKey(const std::string& key);
+  void SetPreviewSchemeValues(
+      const std::string& scheme_id,
+      const std::map<std::string, std::string>& values);
+  std::map<std::string, std::string> LoadBaseStyleDefaults() const;
+  std::string LoadBaseColorScheme() const;
+  std::string LoadBaseDarkColorScheme() const;
+  std::map<std::string, std::string> PendingStyleOverrides() const {
+    return preview_style_overrides_;
+  }
 
   RimeCustomSettings* settings() { return settings_; }
   std::wstring font_face;

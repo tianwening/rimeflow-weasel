@@ -1,6 +1,13 @@
 target("WeaselServer")
   set_kind("binary")
   add_files("./*.cpp")
+  if os.getenv("RIMEFLOW_BUILD") == "1" then
+    add_defines("RIMEFLOW_BUILD=1")
+    add_files("../WeaselDeployer/UIStyleSettings.cpp")
+    add_includedirs("../WeaselDeployer")
+    add_includedirs("../third_party/webview2/1.0.3595.46/build/native/include")
+    add_links("comdlg32", "dwmapi", "comctl32", "bcrypt")
+  end
   add_rules("add_rcfiles", "subwin")
   add_links("imm32", "kernel32", "rime")
   add_deps("WeaselUI", "WeaselIPC", "RimeWithWeasel", "WeaselIPCServer")

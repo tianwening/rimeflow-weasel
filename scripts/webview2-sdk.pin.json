@@ -1,0 +1,15 @@
+{
+  "package": "Microsoft.Web.WebView2",
+  "version": "1.0.3595.46",
+  "url": "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3595.46/microsoft.web.webview2.1.0.3595.46.nupkg",
+  "sha256": "f448c20859199ecd846a7d693710d143a8cd019ad1dcdc4cd6332d842d871054",
+  "files": {
+    "build/native/include/WebView2.h": "257c41fc156cf5435164d5e2392af9ac42ea835b8fed5026d76e57205d9dd730",
+    "build/native/include/WebView2EnvironmentOptions.h": "5db47b213ffcf8055cacf8b9d60d3b5bb6f451db53b2813fb5945a62df53bd49",
+    "build/native/x64/WebView2Loader.dll": "bf2fefaff7fd4775ea1e07328cc3142721943948f16d261fb82cbd978b7f99e2",
+    "build/native/x86/WebView2Loader.dll": "88a23a619ee7f2f4d2e476533aeb59b6fef917baa3eecf369a1c14f7446c649c",
+    "build/native/arm64/WebView2Loader.dll": "118210fd806def002465666e8e03c22e3c4c7d87aef09582655daf5a5572bcf7",
+    "LICENSE.txt": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
+    "NOTICE.txt": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90"
+  }
+}

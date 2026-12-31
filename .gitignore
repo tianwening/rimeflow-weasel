@@ -58,3 +58,10 @@ arm64x_wrapper/*.dll
 arm64x_wrapper/*.ime
 arm64x_wrapper/*.lib
 arm64x_wrapper/*.exp
+
+# RimeFlow: pinned WebView2 SDK cache and staged shared settings UI
+/third_party/webview2/
+/output/WebView2Loader.dll
+/output/Win32/WebView2Loader.dll
+/output/data/settings-ui/
+/output/licenses/

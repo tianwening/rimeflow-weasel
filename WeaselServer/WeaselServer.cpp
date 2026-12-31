@@ -15,8 +15,77 @@
 #include <WinUser.h>
 #include <memory>
 #include <atlstr.h>
+#ifdef RIMEFLOW_BUILD
+#include "RimeFlowSettingsWindow.h"
+#include "RimeFlowTrayMenu.h"
+#endif
 #pragma comment(lib, "Shcore.lib")
 CAppModule _Module;
+
+#ifdef RIMEFLOW_BUILD
+namespace {
+
+struct StartupSettingsRoute {
+  bool requested = false;
+  rimeflow::settings::SettingsRoute route =
+      rimeflow::settings::SettingsRoute::Appearance;
+  UINT command_id = ID_RIMEFLOW_SETTINGS_CENTER;
+};
+
+std::wstring TrimCommandLineText(const wchar_t* raw) {
+  std::wstring text = raw ? raw : L"";
+  size_t start = 0;
+  while (start < text.size() &&
+         (text[start] == L' ' || text[start] == L'\t')) {
+    ++start;
+  }
+  size_t end = text.size();
+  while (end > start &&
+         (text[end - 1] == L' ' || text[end - 1] == L'\t')) {
+    --end;
+  }
+  return text.substr(start, end - start);
+}
+
+StartupSettingsRoute ParseStartupSettingsRoute(const wchar_t* raw) {
+  StartupSettingsRoute result;
+  const std::wstring command = TrimCommandLineText(raw);
+  if (command.empty()) {
+    return result;
+  }
+  auto equals = [&](const wchar_t* option) {
+    return _wcsicmp(command.c_str(), option) == 0;
+  };
+  if (equals(L"/settings") || equals(L"/settings/appearance") ||
+      equals(L"/settings/appearance/skins")) {
+    result.requested = true;
+    result.route = rimeflow::settings::SettingsRoute::Appearance;
+    result.command_id = ID_RIMEFLOW_SETTINGS_APPEARANCE;
+  } else if (equals(L"/settings/rules") || equals(L"/settings/app-rules")) {
+    result.requested = true;
+    result.route = rimeflow::settings::SettingsRoute::Rules;
+    result.command_id = ID_RIMEFLOW_SETTINGS_RULES;
+  } else if (equals(L"/settings/dictionaries") ||
+             equals(L"/settings/dictionary")) {
+    result.requested = true;
+    result.route = rimeflow::settings::SettingsRoute::Dictionaries;
+    result.command_id = ID_RIMEFLOW_SETTINGS_DICTIONARIES;
+  } else if (equals(L"/settings/clipboard") ||
+             equals(L"/settings/history")) {
+    result.requested = true;
+    result.route = rimeflow::settings::SettingsRoute::ClipboardHistory;
+    result.command_id = ID_RIMEFLOW_SETTINGS_CLIPBOARD;
+  } else if (equals(L"/settings/devices") ||
+             equals(L"/settings/device")) {
+    result.requested = true;
+    result.route = rimeflow::settings::SettingsRoute::Devices;
+    result.command_id = ID_RIMEFLOW_SETTINGS_DEVICES;
+  }
+  return result;
+}
+
+}  // namespace
+#endif
 
 int WINAPI _tWinMain(HINSTANCE hInstance,
                      HINSTANCE /*hPrevInstance*/,
@@ -85,10 +154,25 @@ int WINAPI _tWinMain(HINSTANCE hInstance,
     return 0;
   }
 
+  bool launching_settings_route = false;
+#ifdef RIMEFLOW_BUILD
+  const StartupSettingsRoute settings_route =
+      ParseStartupSettingsRoute(lpstrCmdLine);
+  if (settings_route.requested) {
+    weasel::Client route_client;
+    if (route_client.Connect()) {
+      route_client.TrayCommand(settings_route.command_id);
+      return 0;
+    }
+    rimeflow::settings::RequestOpenSettings(settings_route.route);
+    launching_settings_route = true;
+  }
+#endif
+
   // command line option /q stops the running server
-  bool quit = !wcscmp(L"/q", lpstrCmdLine) || !wcscmp(L"/quit", lpstrCmdLine);
-  // restart if already running
-  {
+  if (!launching_settings_route) {
+    bool quit = !wcscmp(L"/q", lpstrCmdLine) || !wcscmp(L"/quit", lpstrCmdLine);
+    // restart if already running
     weasel::Client client;
     if (client.Connect())  // try to connect to running server
     {

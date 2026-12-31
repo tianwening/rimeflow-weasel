@@ -8,6 +8,9 @@ if exist env.bat call env.bat
 
 if not defined WEASEL_ROOT set WEASEL_ROOT=%CD%
 
+if not defined RIMEFLOW_BUILD set RIMEFLOW_BUILD=0
+set WEBVIEW2_SDK_VERSION=1.0.3595.46
+
 if not defined VERSION_MAJOR set VERSION_MAJOR=0
 if not defined VERSION_MINOR set VERSION_MINOR=18
 if not defined VERSION_PATCH set VERSION_PATCH=0
@@ -188,6 +191,11 @@ if %build_weasel% == 0 goto end
 
 cd /d %WEASEL_ROOT%
 
+if "%RIMEFLOW_BUILD%"=="1" (
+  call :prepare_shared_settings
+  if errorlevel 1 goto error
+)
+
 set WEASEL_PROJECT_PROPERTIES=BOOST_ROOT^
   PLATFORM_TOOLSET^
   VERSION_MAJOR^
@@ -293,6 +301,39 @@ rem build boost
     if errorlevel 1 goto error
   )
   exit /b
+
+rem ---------------------------------------------------------------------------
+rem build and stage the shared appearance settings UI and WebView2 loader
+:prepare_shared_settings
+  where node >nul 2>&1
+  if errorlevel 1 (
+    echo Error: Node.js is required when RIMEFLOW_BUILD=1.
+    exit /b 1
+  )
+  node "%WEASEL_ROOT%\..\..\packages\settings-ui\scripts\build.mjs"
+  if errorlevel 1 exit /b 1
+  node "%WEASEL_ROOT%\..\..\packages\settings-ui\scripts\verify.mjs"
+  if errorlevel 1 exit /b 1
+  node "%WEASEL_ROOT%\..\..\packages\settings-ui\scripts\verify-lock.mjs" "%WEASEL_ROOT%\RimeFlowSettingsUI.lock.json"
+  if errorlevel 1 exit /b 1
+  if not exist "%WEASEL_ROOT%\output\data\settings-ui\v1" mkdir "%WEASEL_ROOT%\output\data\settings-ui\v1"
+  copy /Y "%WEASEL_ROOT%\..\..\packages\settings-ui\dist\v1\index.html" "%WEASEL_ROOT%\output\data\settings-ui\v1\index.html"
+  if errorlevel 1 exit /b 1
+  copy /Y "%WEASEL_ROOT%\..\..\packages\settings-ui\dist\v1\manifest.json" "%WEASEL_ROOT%\output\data\settings-ui\v1\manifest.json"
+  if errorlevel 1 exit /b 1
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%WEASEL_ROOT%\scripts\prepare-webview2-sdk.ps1"
+  if errorlevel 1 exit /b 1
+  copy /Y "%WEASEL_ROOT%\third_party\webview2\%WEBVIEW2_SDK_VERSION%\build\native\x64\WebView2Loader.dll" "%WEASEL_ROOT%\output\WebView2Loader.dll"
+  if errorlevel 1 exit /b 1
+  if not exist "%WEASEL_ROOT%\output\Win32" mkdir "%WEASEL_ROOT%\output\Win32"
+  copy /Y "%WEASEL_ROOT%\third_party\webview2\%WEBVIEW2_SDK_VERSION%\build\native\x86\WebView2Loader.dll" "%WEASEL_ROOT%\output\Win32\WebView2Loader.dll"
+  if errorlevel 1 exit /b 1
+  if not exist "%WEASEL_ROOT%\output\licenses\webview2" mkdir "%WEASEL_ROOT%\output\licenses\webview2"
+  copy /Y "%WEASEL_ROOT%\..\..\licenses\webview2\LICENSE.txt" "%WEASEL_ROOT%\output\licenses\webview2\LICENSE.txt"
+  if errorlevel 1 exit /b 1
+  copy /Y "%WEASEL_ROOT%\..\..\licenses\webview2\NOTICE.txt" "%WEASEL_ROOT%\output\licenses\webview2\NOTICE.txt"
+  if errorlevel 1 exit /b 1
+  exit /b 0
 
 rem ---------------------------------------------------------------------------
 rem install pinned rime-ice resources into the staging data directory

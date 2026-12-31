@@ -2,6 +2,7 @@
 #include "WeaselServerApp.h"
 #ifdef RIMEFLOW_BUILD
 #include "RimeFlowTrayMenu.h"
+#include "RimeFlowSettingsWindow.h"
 #include "RimeFlowSyncDialogs.h"
 #endif
 #include <filesystem>
@@ -79,6 +80,10 @@ int WeaselServerApp::Run() {
     LOG(WARNING) << "RimeFlow sync service unavailable: "
                  << m_sync_service.GetStatus().last_error;
   }
+  if (!rimeflow::settings::InitializeSettingsPortal(&m_sync_service,
+                                                    GetModuleHandleW(nullptr))) {
+    LOG(ERROR) << "failed to initialize RimeFlow settings portal";
+  }
 #endif
 
   LOG(INFO) << "entering IPC message loop";
@@ -86,6 +91,7 @@ int WeaselServerApp::Run() {
   LOG(INFO) << "IPC message loop returned: " << ret;
 
 #ifdef RIMEFLOW_BUILD
+  rimeflow::settings::ShutdownSettingsPortal();
   tray_icon.SetSyncService(nullptr);
   m_sync_service.Stop();
 #endif
@@ -106,9 +112,10 @@ void WeaselServerApp::SetupMenuHandlers() {
   m_server.AddMenuHandler(ID_WEASELTRAY_DEPLOY,
                           std::bind(execute, dir / L"WeaselDeployer.exe",
                                     std::wstring(L"/deploy")));
-  m_server.AddMenuHandler(
-      ID_WEASELTRAY_SETTINGS,
-      std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring()));
+  m_server.AddMenuHandler(ID_WEASELTRAY_SETTINGS, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Appearance);
+  });
   m_server.AddMenuHandler(
       ID_WEASELTRAY_DICT_MANAGEMENT,
       std::bind(execute, dir / L"WeaselDeployer.exe", std::wstring(L"/dict")));
@@ -161,16 +168,36 @@ void WeaselServerApp::SetupMenuHandlers() {
     return true;
   });
   m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_CENTER, [this] {
-    if (!m_sync_service.IsCoreLoaded()) {
-      return false;
-    }
-    RimeFlowSyncUi::ShowSyncCenterDialog(m_sync_service,
-                                         m_server.GetHWnd());
-    return true;
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::ClipboardHistory);
   });
-  m_server.AddMenuHandler(
-      ID_RIMEFLOW_APP_RULES,
-      std::bind(execute, dir / L"WeaselDeployer.exe",
-                std::wstring(L"/apprules")));
+  m_server.AddMenuHandler(ID_RIMEFLOW_APP_RULES, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Rules);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_CENTER, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Appearance);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_APPEARANCE, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Appearance);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_RULES, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Rules);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_DICTIONARIES, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Dictionaries);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_CLIPBOARD, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::ClipboardHistory);
+  });
+  m_server.AddMenuHandler(ID_RIMEFLOW_SETTINGS_DEVICES, [] {
+    return rimeflow::settings::RequestOpenSettings(
+        rimeflow::settings::SettingsRoute::Devices);
+  });
 #endif
 }

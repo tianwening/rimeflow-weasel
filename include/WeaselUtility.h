@@ -47,7 +47,45 @@ inline fs::path WeaselLogPath() {
   return path;
 }
 
+inline int GetRimeFlowAppearanceMode() {
+  DWORD mode = 0;
+  DWORD type = 0;
+  DWORD size = sizeof(mode);
+  const LSTATUS status = RegGetValueW(
+      HKEY_CURRENT_USER, L"Software\\Rime\\RimeFlow\\Appearance", L"Mode",
+      RRF_RT_REG_DWORD, &type, &mode, &size);
+  if (status != ERROR_SUCCESS || type != REG_DWORD || mode > 2) {
+    return 0;
+  }
+  return static_cast<int>(mode);
+}
+
+inline bool SetRimeFlowAppearanceMode(int mode) {
+  if (mode < 0 || mode > 2) {
+    return false;
+  }
+  HKEY key = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Rime\\RimeFlow\\Appearance", 0, nullptr, 0,
+                      KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  const DWORD value = static_cast<DWORD>(mode);
+  const LSTATUS status =
+      RegSetValueExW(key, L"Mode", 0, REG_DWORD,
+                     reinterpret_cast<const BYTE*>(&value), sizeof(value));
+  RegCloseKey(key);
+  return status == ERROR_SUCCESS;
+}
+
 inline BOOL IsUserDarkMode() {
+  const int forced_mode = GetRimeFlowAppearanceMode();
+  if (forced_mode == 1) {
+    return FALSE;
+  }
+  if (forced_mode == 2) {
+    return TRUE;
+  }
   constexpr const LPCWSTR key =
       L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
   constexpr const LPCWSTR value = L"AppsUseLightTheme";

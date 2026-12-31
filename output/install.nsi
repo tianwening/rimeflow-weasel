@@ -348,6 +348,7 @@ program_files:
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
       File "rimeflow_sync_core.dll"
+      File "WebView2Loader.dll"
       !endif
     ${ElseIf} ${IsNativeAMD64}
       File "WeaselDeployer.exe"
@@ -356,6 +357,7 @@ program_files:
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
       File "rimeflow_sync_core.dll"
+      File "WebView2Loader.dll"
       !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
@@ -364,6 +366,7 @@ program_files:
       File "Win32\WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
       File "Win32\rimeflow_sync_core.dll"
+      File "Win32\WebView2Loader.dll"
       !endif
     ${Endif}
   ; install x64 build for NativeAMD64_BELLOW_WINDOWS11
@@ -375,6 +378,7 @@ program_files:
       File "WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
       File "rimeflow_sync_core.dll"
+      File "WebView2Loader.dll"
       !endif
     ${Else}
       File "Win32\WeaselDeployer.exe"
@@ -383,6 +387,7 @@ program_files:
       File "Win32\WinSparkle.dll"
       !if ${RIMEFLOW_BUILD} == 1
       File "Win32\rimeflow_sync_core.dll"
+      File "Win32\WebView2Loader.dll"
       !endif
     ${Endif}
   ${Endif}
@@ -406,6 +411,16 @@ program_files:
   File /nonfatal /r "data\cn_dicts\*.*"
   SetOutPath $INSTDIR\data\en_dicts
   File /nonfatal /r "data\en_dicts\*.*"
+  SetOutPath $INSTDIR\data\rimeflow_extensions
+  File /nonfatal /r "data\rimeflow_extensions\*.*"
+  SetOutPath $INSTDIR\data\rimeflow
+  File /nonfatal "data\rimeflow\dictionaries.json"
+  ; shared appearance settings UI (RimeFlow builds)
+  !if ${RIMEFLOW_BUILD} == 1
+  SetOutPath $INSTDIR\data\settings-ui\v1
+  File "data\settings-ui\v1\index.html"
+  File "data\settings-ui\v1\manifest.json"
+  !endif
   ; third-party notices and license metadata
   SetOutPath $INSTDIR\licenses
   File /nonfatal /r "licenses\*.*"
@@ -481,7 +496,7 @@ Section "Start Menu Shortcuts"
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${START_MENU_DIR}"
   CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORMANUAL).lnk" "$INSTDIR\README.txt"
-  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSETTING).lnk" "$INSTDIR\WeaselDeployer.exe" "" "$SYSDIR\shell32.dll" 21
+  CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSETTING).lnk" "$INSTDIR\${SERVER_NAME}" "/settings" "$SYSDIR\shell32.dll" 21
   CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORDICT).lnk" "$INSTDIR\WeaselDeployer.exe" "/dict" "$SYSDIR\shell32.dll" 6
   CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORSYNC).lnk" "$INSTDIR\WeaselDeployer.exe" "/sync" "$SYSDIR\shell32.dll" 26
   CreateShortCut "$SMPROGRAMS\${START_MENU_DIR}\$(LNKFORDEPLOY).lnk" "$INSTDIR\WeaselDeployer.exe" "/deploy" "$SYSDIR\shell32.dll" 144
@@ -550,6 +565,9 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\data\lua"
   RMDir /r "$INSTDIR\data\cn_dicts"
   RMDir /r "$INSTDIR\data\en_dicts"
+  RMDir /r "$INSTDIR\data\rimeflow_extensions"
+  RMDir /r "$INSTDIR\data\rimeflow"
+  RMDir /r "$INSTDIR\data\settings-ui"
   RMDir  "$INSTDIR\data"
   RMDir /r "$INSTDIR\licenses"
   RMDir  "$INSTDIR"

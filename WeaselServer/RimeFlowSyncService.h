@@ -156,6 +156,10 @@ class SyncService {
   bool GetDevices(std::vector<PeerInfo>& out, std::string& error_out);
   bool RevokeDevice(const std::string& target_device_id,
                     std::string& error_out);
+  // Removes only the locally encrypted pairing/outbox state, then restarts
+  // the service with a fresh identity. Rime dictionaries and user data are
+  // not touched. The caller must confirm with the user first.
+  bool ResetLocalState(std::string& error_out);
   std::string GetLastInviteId() const;
 
   static int64_t NowUnixMs();

@@ -219,12 +219,14 @@ bool SyncService::Start(const std::filesystem::path& dll_path,
     SetLastError("failed_to_create_sync_client");
     return false;
   }
+  last_sent_roster_json_.clear();
 
   running_.store(true);
   last_seen_clipboard_seq_.store(GetClipboardSequenceNumber());
 
   send_thread_ = std::thread(&SyncService::SendWorkerLoop, this);
   ws_thread_ = std::thread(&SyncService::WsWorkerLoop, this);
+  direct_thread_ = std::thread(&SyncService::DirectWorkerLoop, this);
   if (enable_clipboard_listener) {
     clipboard_thread_ = std::thread(&SyncService::ClipboardThreadMain, this);
   }
@@ -261,12 +263,16 @@ void SyncService::Stop() {
     if (send_thread_.joinable()) {
       send_thread_.join();
     }
+    if (direct_thread_.joinable()) {
+      direct_thread_.join();
+    }
     if (clipboard_thread_.joinable()) {
       clipboard_thread_.join();
     }
   }
 
   {
+    StopDirect();
     std::lock_guard<std::mutex> lock(client_mutex_);
     if (client_ && core_.IsLoaded()) {
       char* stop_raw = core_.client_stop(client_);
@@ -356,8 +362,13 @@ SyncStatusSnapshot SyncService::GetStatus() {
   snap.pending_outbox_count =
       static_cast<size_t>(st->get_uint("pending_outbox_count", 0));
   snap.fatal_auth_error = st->get_bool("fatal_auth_error", false);
-  snap.sync_clipboard = st->get_bool("sync_clipboard", true);
+  snap.sync_clipboard = st->get_bool("sync_clipboard", false);
   snap.auto_write = st->get_bool("auto_write", false);
+  snap.is_owner = st->get_bool("is_owner", false);
+  snap.has_roster = st->get_bool("has_roster", false);
+  RefreshDirectStatusLocked();
+  snap.direct_running = direct_running_;
+  snap.direct_peer_count = direct_peer_count_;
   return snap;
 }
 
@@ -383,19 +394,48 @@ bool SyncService::PersistStateLocked() {
 }
 
 bool SyncService::SetSyncClipboard(bool enabled) {
-  std::lock_guard<std::mutex> lock(client_mutex_);
-  if (!client_ || !core_.IsLoaded()) {
-    return false;
+  bool persisted = false;
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      return false;
+    }
+    json::Value parsed;
+    std::string err;
+    if (!core_.TakeJson(
+            core_.client_set_options(client_, enabled ? 1 : 0, -1), parsed,
+            err)) {
+      SetLastError(err);
+      return false;
+    }
+    persisted = PersistStateLocked();
   }
-  json::Value parsed;
-  std::string err;
-  if (!core_.TakeJson(
-          core_.client_set_options(client_, enabled ? 1 : 0, -1), parsed,
-          err)) {
-    SetLastError(err);
-    return false;
+  if (enabled) {
+    TriggerReconnect();
+  } else {
+    StopDirect();
+    reconnect_requested_.store(true);
+    {
+      std::lock_guard<std::mutex> lock(active_ws_mutex_);
+      if (active_ws_) {
+        active_ws_->Close();
+      }
+    }
+    {
+      std::lock_guard<std::mutex> lock(send_mutex_);
+      flush_requested_.store(false);
+      while (!send_queue_.empty()) {
+        SecureZeroMemory(send_queue_.front().data(),
+                         send_queue_.front().size());
+        send_queue_.pop_front();
+      }
+    }
+    {
+      std::lock_guard<std::mutex> lock(ws_cv_mutex_);
+      ws_cv_.notify_all();
+    }
   }
-  return PersistStateLocked();
+  return persisted;
 }
 
 bool SyncService::SetAutoWrite(bool enabled) {
@@ -415,6 +455,12 @@ bool SyncService::SetAutoWrite(bool enabled) {
 }
 
 void SyncService::TriggerReconnect() {
+  const SyncStatusSnapshot status = GetStatus();
+  if (!status.core_loaded || !status.sync_clipboard ||
+      status.fatal_auth_error) {
+    return;
+  }
+  StopDirect();
   reconnect_requested_.store(true);
   {
     std::lock_guard<std::mutex> lock(active_ws_mutex_);
@@ -601,13 +647,29 @@ bool SyncService::QueueClipboardSend(const std::string& text,
     error_out = "empty_clipboard";
     return false;
   }
-  json::Value queued;
   {
     std::lock_guard<std::mutex> lock(client_mutex_);
     if (!client_ || !core_.IsLoaded()) {
       error_out = "core_not_loaded";
       return false;
     }
+    json::Value dispatched;
+    std::string dispatch_error;
+    if (core_.TakeJson(
+            core_.client_direct_dispatch_clipboard(
+                client_, text.c_str(), NowUnixMs(), nullptr),
+            dispatched, dispatch_error)) {
+      if (dispatched.get_bool("handled", false)) {
+        PersistStateLocked();
+        error_out.clear();
+        return true;
+      }
+    } else if (dispatch_error == "sync_disabled" ||
+               dispatch_error == "auth_revoked") {
+      error_out = dispatch_error;
+      return false;
+    }
+    json::Value queued;
     if (!core_.TakeJson(
             core_.client_queue_clipboard_send(client_, text.c_str(),
                                               NowUnixMs(), nullptr),
@@ -671,6 +733,14 @@ bool SyncService::FlushOutboxLocked(std::string& error_out) {
     }
   }
   if (!prepare_error.empty()) {
+    if (prepare_error == "not_configured") {
+      const SyncStatusSnapshot status = GetStatus();
+      if (status.server_url.empty() && !status.device_id.empty()) {
+        // Serverless LAN-only group: pending envelopes wait for direct delivery.
+        error_out.clear();
+        return true;
+      }
+    }
     if (prepare_error != "not_configured") {
       SetLastError(prepare_error);
     }
@@ -1198,6 +1268,237 @@ bool SyncService::JoinByUri(const std::string& pair_uri,
   return true;
 }
 
+bool SyncService::CreateLanInvite(const std::string& display_name,
+                                  LanInviteInfo& out,
+                                  std::string& error_out) {
+  out = LanInviteInfo{};
+  error_out.clear();
+  const std::string name =
+      display_name.empty() ? DefaultDisplayName() : display_name;
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      error_out = "core_not_loaded";
+      return false;
+    }
+    json::Value status_json;
+    std::string status_err;
+    if (!core_.TakeJson(core_.client_status(client_), status_json,
+                        status_err)) {
+      error_out = status_err;
+      return false;
+    }
+    const json::Value* st = status_json.get("status");
+    if (!st || !st->is_object()) {
+      error_out = "invalid_status";
+      return false;
+    }
+    const std::string device_id = st->get_string("device_id");
+    const std::string group_id = st->get_string("group_id");
+    const bool fatal = st->get_bool("fatal_auth_error", false);
+    if (device_id.empty() || group_id.empty() || fatal) {
+      json::Value id_resp;
+      if (!core_.TakeJson(core_.generate_identity(name.c_str(), "windows"),
+                          id_resp, error_out)) {
+        return false;
+      }
+      const json::Value* identity = id_resp.get("identity");
+      if (!identity || !identity->is_object()) {
+        error_out = "invalid_identity";
+        return false;
+      }
+      std::string identity_json = identity->dump();
+      json::Value owner_status;
+      const bool init_ok = core_.TakeJson(
+          core_.client_init_local_owner(client_, identity_json.c_str(),
+                                        NowUnixMs()),
+          owner_status, error_out);
+      if (!identity_json.empty()) {
+        SecureZeroMemory(identity_json.data(), identity_json.size());
+      }
+      if (!init_ok) {
+        return false;
+      }
+    } else if (!st->get_bool("is_owner", false)) {
+      error_out = "owner_only";
+      return false;
+    }
+
+    json::Value created;
+    if (!core_.TakeJson(
+            core_.client_create_lan_invite(client_, NowUnixMs(), 0), created,
+            error_out)) {
+      return false;
+    }
+    out.uri = created.get_string("uri");
+    const json::Value* invite = created.get("invite");
+    if (invite && invite->is_object()) {
+      out.expires_at_unix_ms = invite->get_int("expires_at_unix_ms", 0);
+    }
+
+    json::Value state_resp;
+    std::string state_err;
+    if (core_.TakeJson(core_.client_export_state(client_), state_resp,
+                       state_err)) {
+      const json::Value* state = state_resp.get("state");
+      const json::Value* identity =
+          state && state->is_object() ? state->get("identity") : nullptr;
+      if (identity && identity->is_object()) {
+        out.public_key = identity->get_string("ed25519_public_key");
+      }
+    }
+    PersistStateLocked();
+  }
+  if (out.uri.empty()) {
+    error_out = "missing_lan_invite_uri";
+    return false;
+  }
+  TriggerReconnect();
+  return true;
+}
+
+bool SyncService::AcceptLanInvite(const std::string& invite_uri,
+                                  const std::string& display_name,
+                                  LanJoinResult& out,
+                                  std::string& error_out) {
+  out = LanJoinResult{};
+  error_out.clear();
+  const std::string name =
+      display_name.empty() ? DefaultDisplayName() : display_name;
+  std::lock_guard<std::mutex> lock(client_mutex_);
+  if (!client_ || !core_.IsLoaded()) {
+    error_out = "core_not_loaded";
+    return false;
+  }
+  json::Value status_json;
+  std::string status_err;
+  if (core_.TakeJson(core_.client_status(client_), status_json, status_err)) {
+    const json::Value* st = status_json.get("status");
+    if (st && st->is_object() && !st->get_string("device_id").empty() &&
+        !st->get_string("group_id").empty()) {
+      error_out = "already_paired";
+      return false;
+    }
+  }
+
+  json::Value id_resp;
+  if (!core_.TakeJson(core_.generate_identity(name.c_str(), "windows"),
+                      id_resp, error_out)) {
+    return false;
+  }
+  const json::Value* identity = id_resp.get("identity");
+  if (!identity || !identity->is_object()) {
+    error_out = "invalid_identity";
+    return false;
+  }
+  std::string identity_json = identity->dump();
+  out.public_key = identity->get_string("ed25519_public_key");
+
+  json::Value accepted;
+  const bool ok = core_.TakeJson(
+      core_.client_accept_lan_invite(client_, identity_json.c_str(),
+                                     invite_uri.c_str(), NowUnixMs()),
+      accepted, error_out);
+  if (!identity_json.empty()) {
+    SecureZeroMemory(identity_json.data(), identity_json.size());
+  }
+  if (!ok) {
+    out = LanJoinResult{};
+    return false;
+  }
+  out.join_uri = accepted.get_string("uri");
+  const std::string returned_key = accepted.get_string("public_key");
+  if (!returned_key.empty()) {
+    out.public_key = returned_key;
+  }
+  PersistStateLocked();
+  if (out.join_uri.empty()) {
+    error_out = "missing_join_uri";
+    return false;
+  }
+  return true;
+}
+
+bool SyncService::InspectLanJoin(const std::string& join_uri,
+                                 LanJoinInfo& out,
+                                 std::string& error_out) {
+  out = LanJoinInfo{};
+  error_out.clear();
+  std::lock_guard<std::mutex> lock(client_mutex_);
+  if (!client_ || !core_.IsLoaded()) {
+    error_out = "core_not_loaded";
+    return false;
+  }
+  json::Value parsed;
+  if (!core_.TakeJson(core_.client_inspect_lan_join(client_, join_uri.c_str()),
+                      parsed, error_out)) {
+    return false;
+  }
+  const json::Value* info = parsed.get("info");
+  if (!info || !info->is_object()) {
+    error_out = "invalid_lan_join";
+    return false;
+  }
+  out.invite_id = info->get_string("invite_id");
+  out.device_id = info->get_string("device_id");
+  out.display_name = info->get_string("display_name");
+  out.platform = info->get_string("platform");
+  out.ed25519_public_key = info->get_string("ed25519_public_key");
+  return true;
+}
+
+bool SyncService::ConfirmLanJoin(const std::string& join_uri,
+                                 std::string& confirm_uri,
+                                 std::string& error_out) {
+  confirm_uri.clear();
+  error_out.clear();
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      error_out = "core_not_loaded";
+      return false;
+    }
+    json::Value confirmed;
+    if (!core_.TakeJson(
+            core_.client_confirm_lan_join(client_, join_uri.c_str(),
+                                          NowUnixMs()),
+            confirmed, error_out)) {
+      return false;
+    }
+    confirm_uri = confirmed.get_string("uri");
+    PersistStateLocked();
+  }
+  if (confirm_uri.empty()) {
+    error_out = "missing_confirm_uri";
+    return false;
+  }
+  StopDirect();
+  TriggerReconnect();
+  return true;
+}
+
+bool SyncService::FinishLanJoin(const std::string& confirm_uri,
+                                std::string& error_out) {
+  error_out.clear();
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      error_out = "core_not_loaded";
+      return false;
+    }
+    json::Value finished;
+    if (!core_.TakeJson(
+            core_.client_finish_lan_join(client_, confirm_uri.c_str(),
+                                         NowUnixMs()),
+            finished, error_out)) {
+      return false;
+    }
+    PersistStateLocked();
+  }
+  TriggerReconnect();
+  return true;
+}
+
 bool SyncService::PollJoinStatus(const std::string& attempt_json,
                                  JoinPollResult& out,
                                  std::string& error_out) {
@@ -1262,6 +1563,17 @@ bool SyncService::PollJoinStatus(const std::string& attempt_json,
 }
 
 bool SyncService::RefreshDevices(std::string& error_out) {
+  {
+    const SyncStatusSnapshot status = GetStatus();
+    if (status.server_url.empty()) {
+      if (status.device_id.empty() || status.group_id.empty()) {
+        error_out = "not_configured";
+        return false;
+      }
+      error_out.clear();
+      return true;
+    }
+  }
   json::Value prepared;
   {
     std::lock_guard<std::mutex> lock(client_mutex_);
@@ -1341,6 +1653,10 @@ std::string SyncService::GetLastInviteId() const {
 
 bool SyncService::RevokeDevice(const std::string& target_device_id,
                                std::string& error_out) {
+  if (GetStatus().server_url.empty()) {
+    error_out = "relay_not_configured";
+    return false;
+  }
   json::Value prepared;
   {
     std::lock_guard<std::mutex> lock(client_mutex_);
@@ -1432,9 +1748,224 @@ void SyncService::SendWorkerLoop() {
   }
 }
 
+void SyncService::RefreshDirectStatusLocked() {
+  if (!client_ || !core_.IsLoaded()) {
+    direct_running_ = false;
+    direct_peer_count_ = 0;
+    return;
+  }
+  json::Value parsed;
+  std::string err;
+  if (!core_.TakeJson(core_.client_direct_status(client_), parsed, err)) {
+    direct_running_ = false;
+    direct_peer_count_ = 0;
+    return;
+  }
+  direct_running_ = parsed.get_bool("running", false);
+  const json::Value* connected = parsed.get("connected");
+  direct_peer_count_ = (connected && connected->is_array())
+                           ? connected->as_array().size()
+                           : 0;
+}
+
+void SyncService::EnsureDirectStartedLocked() {
+  if (!client_ || !core_.IsLoaded() || direct_running_) {
+    return;
+  }
+  json::Value status_json;
+  std::string err;
+  if (!core_.TakeJson(core_.client_status(client_), status_json, err)) {
+    return;
+  }
+  const json::Value* st = status_json.get("status");
+  if (!st || !st->get_bool("sync_clipboard", false) ||
+      st->get_bool("fatal_auth_error", false) ||
+      st->get_string("device_id").empty() ||
+      !st->get_bool("has_roster", false) ||
+      st->get_bool("roster_conflict", false)) {
+    return;
+  }
+  json::Value started;
+  std::string start_error;
+  if (core_.TakeJson(core_.client_direct_start(client_, 0, 0), started,
+                     start_error)) {
+    direct_running_ = true;
+    RefreshDirectStatusLocked();
+  } else if (start_error != "roster_missing" &&
+             start_error != "sync_disabled" &&
+             start_error.rfind("missing_", 0) != 0) {
+    SetLastError(start_error);
+  }
+}
+
+void SyncService::StopDirect() {
+  std::lock_guard<std::mutex> lock(client_mutex_);
+  if (client_ && core_.IsLoaded() && direct_running_) {
+    json::Value ignored;
+    std::string err;
+    core_.TakeJson(core_.client_direct_stop(client_), ignored, err);
+  }
+  direct_running_ = false;
+  direct_peer_count_ = 0;
+}
+
+void SyncService::SyncGroupRosterIfOwner() {
+  std::string roster_json;
+  json::Value requests;
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      return;
+    }
+    json::Value status_json;
+    std::string err;
+    if (!core_.TakeJson(core_.client_status(client_), status_json, err)) {
+      return;
+    }
+    const json::Value* st = status_json.get("status");
+    if (!st || !st->get_bool("is_owner", false) ||
+        st->get_string("server_url").empty() ||
+        st->get_bool("roster_conflict", false) ||
+        !st->get_bool("sync_clipboard", false)) {
+      return;
+    }
+    json::Value issued;
+    if (!core_.TakeJson(
+            core_.client_issue_group_roster(client_, NowUnixMs()), issued,
+            err)) {
+      return;
+    }
+    const json::Value* roster = issued.get("roster");
+    if (!roster) {
+      return;
+    }
+    PersistStateLocked();
+    roster_json = roster->dump();
+    if (roster_json == last_sent_roster_json_) {
+      return;
+    }
+    json::Value prepared;
+    if (!core_.TakeJson(
+            core_.client_prepare_group_roster_send(
+                client_, roster_json.c_str(), NowUnixMs()),
+            prepared, err)) {
+      return;
+    }
+    const json::Value* reqs = prepared.get("requests");
+    if (!reqs || !reqs->is_array()) {
+      return;
+    }
+    requests = *reqs;
+  }
+
+  bool all_ok = true;
+  for (const auto& req_val : requests.as_array()) {
+    HttpResponseData resp;
+    std::string request_error;
+    if (!ExecutePreparedRequest(req_val, resp, request_error) ||
+        resp.status < 200 || resp.status >= 300) {
+      all_ok = false;
+      if (!request_error.empty()) {
+        SetLastError(request_error);
+      }
+      break;
+    }
+  }
+  if (all_ok) {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    last_sent_roster_json_ = roster_json;
+  }
+}
+
+void SyncService::PollDirectEvents() {
+  json::Value events_resp;
+  {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (!client_ || !core_.IsLoaded()) {
+      return;
+    }
+    std::string err;
+    if (!core_.TakeJson(
+            core_.client_direct_poll_events(client_, 32), events_resp, err)) {
+      return;
+    }
+  }
+  const json::Value* events = events_resp.get("events");
+  if (!events || !events->is_array()) {
+    return;
+  }
+  bool persist = false;
+  bool refresh_status = false;
+  for (const auto& event : events->as_array()) {
+    const std::string type = event.get_string("type");
+    if (type == "clipboard") {
+      const json::Value* item = event.get("item");
+      if (item) {
+        HandleEmittedClipboard(*item);
+        persist = true;
+      }
+    } else if (type == "roster_updated") {
+      persist = true;
+    } else if (type == "peer_connected" || type == "peer_disconnected") {
+      refresh_status = true;
+    } else if (type == "direct_error") {
+      const std::string code = event.get_string("code");
+      if (!code.empty() && code != "io_error" && code != "tls_error") {
+        SetLastError("direct_" + code);
+      }
+    }
+  }
+  if (persist || refresh_status) {
+    std::lock_guard<std::mutex> lock(client_mutex_);
+    if (persist) {
+      PersistStateLocked();
+    }
+    if (refresh_status) {
+      RefreshDirectStatusLocked();
+    }
+  }
+}
+
+void SyncService::DirectWorkerLoop() {
+  int tick = 0;
+  while (running_.load()) {
+    {
+      std::lock_guard<std::mutex> lock(client_mutex_);
+      EnsureDirectStartedLocked();
+    }
+    PollDirectEvents();
+    if (++tick >= 8) {
+      tick = 0;
+      SyncGroupRosterIfOwner();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  }
+}
+
 void SyncService::WsWorkerLoop() {
   while (running_.load()) {
     reconnect_requested_.store(false);
+
+    bool relay_configured = false;
+    {
+      std::lock_guard<std::mutex> lock(client_mutex_);
+      if (client_ && core_.IsLoaded()) {
+        json::Value status_json;
+        std::string status_err;
+        if (core_.TakeJson(core_.client_status(client_), status_json,
+                           status_err)) {
+          const json::Value* st = status_json.get("status");
+          relay_configured = st && !st->get_string("server_url").empty();
+        }
+      }
+    }
+    if (!relay_configured) {
+      std::unique_lock<std::mutex> lock(ws_cv_mutex_);
+      ws_cv_.wait_for(lock, std::chrono::seconds(5), [this] {
+        return !running_.load() || reconnect_requested_.load();
+      });
+      continue;
+    }
 
     std::string ws_url;
     std::string hello_frame;
@@ -1746,6 +2277,11 @@ void SyncService::OnClipboardUpdateMessage() {
   DWORD seq = GetClipboardSequenceNumber();
   DWORD prev_seen = last_seen_clipboard_seq_.exchange(seq);
   if (seq == prev_seen || seq == last_remote_clipboard_seq_.load()) {
+    return;
+  }
+  const SyncStatusSnapshot status = GetStatus();
+  if (!status.core_loaded || !status.sync_clipboard) {
+    last_seen_clipboard_seq_.store(seq);
     return;
   }
   if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) {

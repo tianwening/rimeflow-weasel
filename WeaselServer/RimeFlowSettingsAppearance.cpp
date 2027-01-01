@@ -2,6 +2,13 @@
 
 #ifdef RIMEFLOW_BUILD
 
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+
 #include "RimeFlowSettingsInternal.h"
 
 #include <algorithm>
@@ -598,7 +605,7 @@ void SettingsWindowImpl::DrawPreview(HDC hdc, RECT rect, bool large) {
 
 void SettingsWindowImpl::BuildAppearancePage(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width = MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const int logical_client_width = x + width + 32;
   if (!appearance_available_) {
     Round({x, y, x + width, y + 120}, 12, colors.card, colors.hairline, 1);
     Label(ui::Widen(appearance_error_), {x + 20, y + 20, x + width - 20, y + 96},
@@ -763,7 +770,7 @@ void SettingsWindowImpl::BuildAppearancePage(int x, int width, int& y) {
 
 void SettingsWindowImpl::BuildAppearanceAdvanced(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width = MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const int logical_client_width = x + width + 32;
   if (!appearance_available_) {
     Label(ui::Widen(appearance_error_), {x, y, x + width, y + 80}, 13,
           colors.destructive, DT_LEFT | DT_WORDBREAK);
@@ -2048,12 +2055,6 @@ bool RunThemeBatchManagerImpl(SettingsWindowImpl* owner,
   return false;
 }
 
-bool RunThemeBatchManager(SettingsWindowImpl* owner,
-                          std::set<std::string> initial_selection,
-                          std::vector<ThemeDeleteTarget>& targets) {
-  return RunThemeBatchManagerImpl(owner, std::move(initial_selection), targets);
-}
-
 struct DeleteConfirmState {
   SettingsWindowImpl* owner = nullptr;
   HWND hwnd = nullptr;
@@ -2266,6 +2267,12 @@ LRESULT CALLBACK DeleteConfirmProc(HWND hwnd, UINT message, WPARAM wparam,
 }
 
 }  // namespace
+
+bool RunThemeBatchManager(SettingsWindowImpl* owner,
+                          std::set<std::string> initial_selection,
+                          std::vector<ThemeDeleteTarget>& targets) {
+  return RunThemeBatchManagerImpl(owner, std::move(initial_selection), targets);
+}
 
 bool RunDeleteConfirmation(SettingsWindowImpl* owner,
                            const std::vector<ThemeDeleteTarget>& targets) {

@@ -4,6 +4,13 @@
 
 #include <windows.h>
 
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+
 #include <algorithm>
 #include <string>
 #include <vector>

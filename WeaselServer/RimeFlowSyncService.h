@@ -32,8 +32,12 @@ struct SyncStatusSnapshot {
   uint64_t group_epoch = 1;
   size_t pending_outbox_count = 0;
   bool fatal_auth_error = false;
-  bool sync_clipboard = true;
+  bool sync_clipboard = false;
   bool auto_write = false;
+  bool is_owner = false;
+  bool has_roster = false;
+  bool direct_running = false;
+  size_t direct_peer_count = 0;
   std::string last_error;
 };
 
@@ -83,6 +87,25 @@ struct PeerInfo {
   std::string display_name;
   std::string platform;
   std::string status;
+};
+
+struct LanInviteInfo {
+  std::string uri;
+  std::string public_key;
+  int64_t expires_at_unix_ms = 0;
+};
+
+struct LanJoinInfo {
+  std::string invite_id;
+  std::string device_id;
+  std::string display_name;
+  std::string platform;
+  std::string ed25519_public_key;
+};
+
+struct LanJoinResult {
+  std::string join_uri;
+  std::string public_key;
 };
 
 class SyncService {
@@ -149,6 +172,22 @@ class SyncService {
                  const std::string& display_name,
                  JoinSessionInfo& out,
                  std::string& error_out);
+  // Serverless LAN pairing (no relay server required).
+  bool CreateLanInvite(const std::string& display_name,
+                       LanInviteInfo& out,
+                       std::string& error_out);
+  bool AcceptLanInvite(const std::string& invite_uri,
+                       const std::string& display_name,
+                       LanJoinResult& out,
+                       std::string& error_out);
+  bool InspectLanJoin(const std::string& join_uri,
+                      LanJoinInfo& out,
+                      std::string& error_out);
+  bool ConfirmLanJoin(const std::string& join_uri,
+                      std::string& confirm_uri,
+                      std::string& error_out);
+  bool FinishLanJoin(const std::string& confirm_uri,
+                     std::string& error_out);
   bool PollJoinStatus(const std::string& attempt_json,
                       JoinPollResult& out,
                       std::string& error_out);
@@ -188,7 +227,13 @@ class SyncService {
 
   void WsWorkerLoop();
   void SendWorkerLoop();
+  void DirectWorkerLoop();
   void ClipboardThreadMain();
+  void EnsureDirectStartedLocked();
+  void RefreshDirectStatusLocked();
+  void StopDirect();
+  void SyncGroupRosterIfOwner();
+  void PollDirectEvents();
 
   void HandleWsActions(const json::Value& actions_val,
                        WinHttpWebSocket& ws,
@@ -235,6 +280,9 @@ class SyncService {
   std::condition_variable send_cv_;
   std::deque<std::string> send_queue_;
   std::mutex outbox_mutex_;
+  bool direct_running_ = false;
+  size_t direct_peer_count_ = 0;
+  std::string last_sent_roster_json_;
 
   std::mutex clip_write_mutex_;
   std::string pending_remote_write_;
@@ -244,6 +292,7 @@ class SyncService {
 
   std::thread ws_thread_;
   std::thread send_thread_;
+  std::thread direct_thread_;
   std::thread clipboard_thread_;
 };
 

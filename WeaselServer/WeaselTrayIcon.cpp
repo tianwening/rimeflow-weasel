@@ -80,6 +80,8 @@ void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
     statusLabel = english ? L"Status: Unauthorized" : L"状态：设备未授权";
   } else if (status.device_id.empty()) {
     statusLabel = english ? L"Status: Not paired" : L"状态：未配对";
+  } else if (!status.sync_clipboard) {
+    statusLabel = english ? L"Status: Clipboard sync off" : L"状态：剪贴板同步已关闭";
   } else if (status.phase == "ready") {
     statusLabel = english
                       ? (L"Status: Connected (" +
@@ -100,6 +102,12 @@ void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
   ::AppendMenuW(subMenu, MF_SEPARATOR, 0, nullptr);
   const UINT toggleFlags =
       status.core_loaded ? MF_STRING : (MF_STRING | MF_GRAYED);
+  const UINT autoWriteFlags =
+      status.sync_clipboard ? toggleFlags : (toggleFlags | MF_GRAYED);
+  const UINT reconnectFlags =
+      status.sync_clipboard && !status.fatal_auth_error
+          ? toggleFlags
+          : (toggleFlags | MF_GRAYED);
   ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_ADD_DEVICE,
                 english ? L"Add device (create invitation)..."
                         : L"添加设备（创建配对邀请）...");
@@ -117,10 +125,10 @@ void WeaselTrayIcon::CustomizeMenu(HMENU hMenu) {
       english ? L"Enable clipboard sync" : L"启用剪贴板同步");
   ::AppendMenuW(
       subMenu,
-      toggleFlags | (status.auto_write ? MF_CHECKED : MF_UNCHECKED),
+      autoWriteFlags | (status.auto_write ? MF_CHECKED : MF_UNCHECKED),
       ID_RIMEFLOW_AUTO_WRITE_TOGGLE,
       english ? L"Auto-write system clipboard" : L"自动写入系统剪贴板");
-  ::AppendMenuW(subMenu, toggleFlags, ID_RIMEFLOW_SYNC_RECONNECT,
+  ::AppendMenuW(subMenu, reconnectFlags, ID_RIMEFLOW_SYNC_RECONNECT,
                 english ? L"Reconnect now" : L"立即重连");
 
   ::AppendMenuW(hMenu, MF_SEPARATOR, 0, nullptr);

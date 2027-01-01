@@ -39,6 +39,9 @@
     <ClCompile Include="RimeFlowSyncDialogs.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="qrcodegen.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="RimeFlowAppearanceSession.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -84,6 +87,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="RimeFlowSyncDialogs.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="qrcodegen.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="RimeFlowTrayMenu.h">

@@ -108,8 +108,16 @@ int64_t TotalSize(const std::set<std::string>& ids,
   return total;
 }
 
-std::string CountText(int selected, int total) {
-  return std::to_string(selected) + " / " + std::to_string(total);
+std::wstring SelectedCountText(bool english, int selected, int total) {
+  return (english ? L"Selected " : L"已选 ") +
+         std::to_wstring(selected) + L"/" + std::to_wstring(total);
+}
+
+COLORREF BlendColor(COLORREF base, COLORREF tint, int percent) {
+  const int inverse = 100 - percent;
+  return RGB((GetRValue(base) * inverse + GetRValue(tint) * percent) / 100,
+             (GetGValue(base) * inverse + GetGValue(tint) * percent) / 100,
+             (GetBValue(base) * inverse + GetBValue(tint) * percent) / 100);
 }
 
 struct VisibleSection {
@@ -311,82 +319,139 @@ void SettingsWindowImpl::OpenDictionaryFolder() {
 
 void SettingsWindowImpl::BuildDictionariesPage(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width =
-      MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const bool english = English();
+  const int right = x + width;
+  const COLORREF success_soft =
+      BlendColor(colors.card, colors.success, 14);
+  const auto badge = [this, &colors](RECT rect,
+                                     const std::wstring& text,
+                                     COLORREF foreground,
+                                     COLORREF background) {
+    Round(rect, (rect.bottom - rect.top) / 2, background, background, 1);
+    Label(text, rect, 10, foreground,
+          DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
+  };
+
+  int enabled_total = 0;
+  int all_total = 0;
+  int64_t total_bytes = 0;
+  for (const auto& item : dict_catalog_.optional_items) {
+    ++all_total;
+    if (dict_enabled_.count(item.id) > 0) {
+      ++enabled_total;
+      if (item.size_bytes > 0) {
+        total_bytes += item.size_bytes;
+      }
+    }
+  }
+  for (const auto& item : dict_catalog_.fixed_imports) {
+    if (item.size_bytes > 0) {
+      total_bytes += item.size_bytes;
+    }
+  }
+
+  // Source summary card.
+  const int hero_h = 80;
+  Round({x, y, right, y + hero_h}, 12, colors.card, colors.hairline, 1);
+  Round({x + 16, y + 22, x + 52, y + 58}, 10, colors.selected_fill,
+        colors.selected_fill, 1);
+  Fill({x + 25, y + 32, x + 29, y + 48}, colors.accent);
+  Fill({x + 32, y + 28, x + 36, y + 48}, colors.accent);
+  Fill({x + 39, y + 35, x + 43, y + 48}, colors.accent);
+  Label(L"雾凇拼音", {x + 64, y + 14, x + 160, y + 36}, 14, colors.text,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
+  const int source_badge_width = english ? 138 : 96;
+  badge({x + 132, y + 15, x + 132 + source_badge_width, y + 35},
+        Tr(L"Bundled with RimeFlow", L"随行云笺内置"), colors.accent,
+        colors.selected_fill);
+  std::wstring summary;
+  if (!dict_available_) {
+    summary = ui::Widen(
+        dict_error_.empty() ? "无法读取内置词库目录" : dict_error_);
+  } else if (english) {
+    summary = L"Enabled " + std::to_wstring(enabled_total) + L" / " +
+              std::to_wstring(all_total) + L" items · approx. " +
+              FormatBytes(total_bytes);
+  } else {
+    summary = L"已启用 " + std::to_wstring(enabled_total) + L" / " +
+              std::to_wstring(all_total) + L" 项 · 当前约 " +
+              FormatBytes(total_bytes);
+  }
+  Label(summary, {x + 64, y + 43, right - 216, y + 63}, 12,
+        dict_available_ ? colors.text : colors.destructive,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  Label(dict_unmanaged_override_
+            ? Tr(L"Automatic management paused", L"自动管理已暂停")
+            : Tr(L"Personal dictionaries untouched",
+                 L"分组开关不会改动个人词库"),
+        {right - 210, y + 43, right - 16, y + 63}, 11,
+        dict_unmanaged_override_ ? colors.destructive : colors.secondary,
+        DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  y += hero_h + 12;
 
   AddEdit("dict.search", Tr(L"Search dictionaries", L"搜索词库或领域"),
-          dict_search_,
-          {logical_client_width - 292, 22, logical_client_width - 32, 52},
-          {}, false, false, true);
-
-  // Fixed base dictionary summary.
-  Round({x, y, x + width, y + 70}, 12, colors.card, colors.hairline, 1);
-  Label(Tr(L"Rime Ice base vocabulary", L"雾凇基础字词"),
-        {x + 16, y + 10, x + 260, y + 32}, 13, colors.text,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
-  Label(Tr(L"Common characters, words and supplemental terms",
-           L"常用字、基础词和补充词"),
-        {x + 16, y + 34, x + width - 190, y + 56}, 11, colors.secondary);
-  Label(Tr(L"✓ Always on", L"✓ 始终启用"),
-        {x + width - 130, y + 14, x + width - 16, y + 38}, 11,
-        colors.accent, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
-  y += 70 + 16;
+          dict_search_, {right - 260, 22, right, 52}, {}, false, false, true);
 
   if (!dict_available_) {
     const int error_h = 132;
-    Round({x, y, x + width, y + error_h}, 12, colors.card,
-          colors.destructive, 1);
+    Round({x, y, right, y + error_h}, 12, colors.card, colors.destructive, 1);
     Label(ui::Widen(dict_error_.empty() ? "无法读取内置词库目录" : dict_error_),
-          {x + 20, y + 22, x + width - 20, y + 60}, 13, colors.destructive,
+          {x + 20, y + 22, right - 20, y + 60}, 13, colors.destructive,
           DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     AddButton("dict:retry", Tr(L"Retry", L"重试"),
-              {x + width - 118, y + 80, x + width - 20, y + 112},
+              {right - 118, y + 80, right - 20, y + 112},
               WidgetStyle::Ghost, Tr(L"Retry", L"重试"));
     y += error_h + 12;
     return;
   }
 
+  // Fixed base dictionary card.
+  const int fixed_h = 64;
+  Round({x, y, right, y + fixed_h}, 12, colors.card, colors.hairline, 1);
+  Round({x + 14, y + 19, x + 40, y + 45}, 8, success_soft, success_soft, 1);
+  const int lock_cx = x + 27;
+  Round({lock_cx - 7, y + 31, lock_cx + 7, y + 40}, 2, colors.success,
+        colors.success, 1);
+  Fill({lock_cx - 6, y + 25, lock_cx - 4, y + 32}, colors.success);
+  Fill({lock_cx + 4, y + 25, lock_cx + 6, y + 32}, colors.success);
+  Fill({lock_cx - 6, y + 25, lock_cx + 6, y + 27}, colors.success);
+  Label(Tr(L"Base vocabulary", L"基础字词"),
+        {x + 50, y + 11, x + (english ? 154 : 112), y + 33}, 13, colors.text,
+        DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
+  const int fixed_badge_x = x + (english ? 162 : 120);
+  const int fixed_badge_width = english ? 84 : 76;
+  badge({fixed_badge_x, y + 12, fixed_badge_x + fixed_badge_width, y + 32},
+        Tr(L"Always on", L"始终启用"), colors.success, success_soft);
+  Label(
+      std::to_wstring(dict_catalog_.fixed_imports.size()) +
+          Tr(L" fixed imports · not removed by extension switches",
+             L" 项固定导入 · 不会被扩展词库开关移除"),
+      {x + 50, y + 36, right - 16, y + 56}, 11, colors.secondary,
+      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  y += fixed_h + 14;
+
   if (dict_unmanaged_override_) {
-    Round({x, y, x + width, y + 46}, 10, colors.card, colors.hairline, 1);
+    Round({x, y, right, y + 54}, 10, colors.card, colors.hairline, 1);
     Label(Tr(L"Detected a hand-edited rime_ice.dict.yaml; automatic management is paused.",
              L"检测到手工维护的 rime_ice.dict.yaml，已暂停自动管理。原始文件不会被修改。"),
-          {x + 14, y + 4, x + width - 14, y + 42}, 12, colors.destructive,
-          DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    y += 54;
+          {x + 14, y + 7, right - 14, y + 47}, 11, colors.destructive,
+          DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS);
+    y += 62;
   }
-
-  int enabled_total = 0;
-  int all_total = 0;
-  for (const auto& item : dict_catalog_.optional_items) {
-    ++all_total;
-    if (dict_enabled_.count(item.id)) {
-      ++enabled_total;
-    }
-  }
-  Label(Tr(L"Extension dictionaries", L"扩展词库"),
-        {x, y, x + 220, y + 26}, 13, colors.text,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
-  const std::wstring summary =
-      (English() ? L"Enabled " : L"已启用 ") +
-      std::to_wstring(enabled_total) + L" / " + std::to_wstring(all_total) +
-      (English() ? L" items" : L" 项");
-  Label(summary, {x + width - 260, y, x + width, y + 26}, 11,
-        colors.secondary, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-  y += 36;
 
   const std::wstring query = LowercaseWide(dict_search_);
   const bool searching = !query.empty();
   const auto groups = BuildVisibleGroups(dict_catalog_, query);
   if (groups.empty()) {
     const int empty_h = 132;
-    Round({x, y, x + width, y + empty_h}, 12, colors.card, colors.hairline, 1);
+    Round({x, y, right, y + empty_h}, 12, colors.card, colors.hairline, 1);
     Label(Tr(L"No matching dictionaries or categories",
              L"没有匹配的词库或领域"),
-          {x + 16, y + 40, x + width - 16, y + 70}, 13, colors.secondary,
+          {x + 16, y + 40, right - 16, y + 70}, 13, colors.secondary,
           DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
     Label(Tr(L"Try another name, source, version or license.",
              L"请尝试其他名称、说明、来源、版本或许可证。"),
-          {x + 20, y + 72, x + width - 20, y + 100}, 11, colors.secondary,
+          {x + 20, y + 72, right - 20, y + 100}, 11, colors.secondary,
           DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     y += empty_h + 12;
     return;
@@ -403,51 +468,71 @@ void SettingsWindowImpl::BuildDictionariesPage(int x, int width, int& y) {
       bool expanded = false;
     };
     std::vector<SectionLayout> layouts;
-    int body_h = 0;
     for (const auto& section : visible.sections) {
       const std::string key = SectionKey(group.id, section.section->id);
       const bool expanded =
           searching || dict_expanded_sections_.count(key) > 0;
       layouts.push_back({&section, expanded});
-      if (group_expanded) {
-        body_h += 40;
-        if (expanded) {
-          body_h += static_cast<int>(section.items.size()) * 52 + 4;
+    }
+    int panel_h = 0;
+    if (group_expanded) {
+      panel_h = 6;
+      for (size_t index = 0; index < layouts.size(); ++index) {
+        panel_h += 38;
+        if (layouts[index].expanded) {
+          panel_h += static_cast<int>(layouts[index].section->items.size()) *
+                     62;
+        }
+        if (index + 1 < layouts.size()) {
+          panel_h += 6;
         }
       }
+      panel_h += 6;
     }
-    const int group_h = 80 + (group_expanded ? body_h + 8 : 0);
+    const int header_h = 114;
+    const int group_h = header_h + (group_expanded ? panel_h + 10 : 0);
     const int gy = y;
-    Round({x, gy, x + width, gy + group_h}, 12, colors.card, colors.hairline,
-          1);
+    Round({x, gy, right, gy + group_h}, 12, colors.card, colors.hairline, 1);
 
     AddButton("dict:expand:" + group.id,
               group_expanded ? Tr(L"Collapse group", L"折叠分组")
                              : Tr(L"Expand group", L"展开分组"),
-              {x + 8, gy + 12, x + 38, gy + 50}, WidgetStyle::Link,
+              {x + 10, gy + 12, x + 34, gy + 36}, WidgetStyle::Link,
               group_expanded ? L"⌄" : L"›");
 
     const std::set<std::string> group_ids = group.ItemIds();
     AddTriRow("dict:group:" + group.id, ui::Widen(group.title),
               ui::Widen(group.description),
-              {x + 38, gy + 8, x + width - 12, gy + 52},
+              {x + 36, gy + 8, right - 12, gy + 70},
               TriState(group_ids, dict_enabled_), locked,
-              CountText(EnabledCount(group_ids, dict_enabled_),
-                        static_cast<int>(group_ids.size())));
+              ui::Narrow(SelectedCountText(
+                  english, EnabledCount(group_ids, dict_enabled_),
+                  static_cast<int>(group_ids.size()))))
+        .label_weight = FW_SEMIBOLD;
 
-    const std::wstring meta =
-        ui::Widen(group.version + " · " + group.source + " · " +
-                  group.license) +
-        L" · " + std::to_wstring(group.sections.size()) +
-        (English() ? L" categories · " : L" 个分类 · ") +
-        FormatBytes(TotalSize(group_ids, dict_catalog_));
-    Label(meta, {x + 40, gy + 54, x + width - 14, gy + 74}, 11,
-          colors.secondary,
+    Label(ui::Widen(group.version + " · " + group.source + " · " +
+                    group.license),
+          {x + 78, gy + 74, right - 16, gy + 90}, 11, colors.secondary,
           DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    const std::wstring stats =
+        std::to_wstring(group.sections.size()) +
+        (english ? L" categories · " : L" 个分类 · ") +
+        std::to_wstring(group_ids.size()) +
+        (english ? L" items · " : L" 项 · ") +
+        FormatBytes(TotalSize(group_ids, dict_catalog_));
+    Label(stats, {x + 78, gy + 92, right - 16, gy + 108}, 11,
+          colors.secondary, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
-    int row_y = gy + 82;
     if (group_expanded) {
-      for (const auto& layout : layouts) {
+      const int panel_x = x + 54;
+      const int panel_width = width - 66;
+      Round({panel_x, gy + header_h, panel_x + panel_width,
+             gy + header_h + panel_h},
+            8, colors.preview_bg, colors.hairline, 1);
+      int row_y = gy + header_h + 6;
+      for (size_t section_index = 0; section_index < layouts.size();
+           ++section_index) {
+        const auto& layout = layouts[section_index];
         const dictionary::CatalogSection& section = *layout.section->section;
         const std::string key = SectionKey(group.id, section.id);
         const std::set<std::string> scope(section.item_ids.begin(),
@@ -455,36 +540,69 @@ void SettingsWindowImpl::BuildDictionariesPage(int x, int width, int& y) {
         AddButton("dict:expand-section:" + key,
                   layout.expanded ? Tr(L"Collapse category", L"折叠分类")
                                   : Tr(L"Expand category", L"展开分类"),
-                  {x + 20, row_y + 4, x + 48, row_y + 36},
-                  WidgetStyle::Link, layout.expanded ? L"⌄" : L"›");
+                  {panel_x + 10, row_y + 5, panel_x + 34, row_y + 29},
+                  WidgetStyle::Link, layout.expanded ? L"⌄" : L"›")
+            .surface = colors.preview_bg;
         AddTriRow("dict:section:" + key, ui::Widen(section.title), {},
-                  {x + 48, row_y + 2, x + width - 14, row_y + 38},
+                  {panel_x + 36, row_y + 2, panel_x + panel_width - 8,
+                   row_y + 36},
                   TriState(scope, dict_enabled_), locked,
-                  CountText(EnabledCount(scope, dict_enabled_),
-                            static_cast<int>(scope.size())));
-        row_y += 40;
+                  ui::Narrow(SelectedCountText(
+                      english, EnabledCount(scope, dict_enabled_),
+                      static_cast<int>(scope.size()))))
+            .surface = colors.preview_bg;
+        widgets_.back().label_weight = FW_SEMIBOLD;
+        row_y += 38;
         if (!layout.expanded) {
+          if (section_index + 1 < layouts.size()) {
+            row_y += 6;
+          }
           continue;
         }
-        for (const auto* item : layout.section->items) {
+        for (size_t item_index = 0; item_index < layout.section->items.size();
+             ++item_index) {
+          const auto* item = layout.section->items[item_index];
           const bool enabled = dict_enabled_.count(item->id) > 0;
           std::wstring subtitle = ui::Widen(item->description);
           if (subtitle.empty()) {
             subtitle = ui::Widen(item->import_name);
           }
           AddTriRow("dict:item:" + item->id, ui::Widen(item->title),
-                    subtitle, {x + 62, row_y + 2, x + width - 14, row_y + 50},
-                    enabled ? 1 : 0, locked, ui::Narrow(FormatBytes(item->size_bytes)));
-          Line(x + 62, x + width - 18, row_y + 51, colors.hairline);
-          row_y += 52;
+                    subtitle,
+                    {panel_x + 46, row_y, panel_x + panel_width - 8,
+                     row_y + 62},
+                    enabled ? 1 : 0, locked,
+                    ui::Narrow(FormatBytes(item->size_bytes)))
+              .surface = colors.preview_bg;
+          if (item_index + 1 < layout.section->items.size()) {
+            Line(panel_x + 60, panel_x + panel_width - 14, row_y + 61,
+                 colors.hairline);
+          }
+          row_y += 62;
         }
-        row_y += 4;
+        if (section_index + 1 < layouts.size()) {
+          row_y += 6;
+        }
       }
-      row_y += 6;
     }
     y = gy + group_h + 12;
   }
-  y += 4;
+
+  // Policy note matching the macOS page.
+  const int policy_h = 58;
+  Round({x, y, right, y + policy_h}, 12, colors.card, colors.hairline, 1);
+  Label(L"✓", {x + 15, y + 17, x + 37, y + 41}, 13, colors.success,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
+  const std::wstring policy =
+      dict_unmanaged_override_
+          ? Tr(L"Automatic management is paused. The original file, personal dictionaries, sync snapshots and third-party schemas remain untouched.",
+               L"自动管理已暂停。原始文件、个人词库、用户词库同步快照和第三方方案均不会被修改。")
+          : Tr(L"Bundled extensions are checksum-verified. Switches rewrite only the managed rime_ice.dict.yaml and never touch personal dictionaries, sync snapshots or third-party schemas.",
+               L"所有扩展来自随包固定资源并通过内容校验。开关只改写用户目录中的受管 rime_ice.dict.yaml，不改个人词库、用户词库同步快照和第三方方案。");
+  Label(policy, {x + 46, y + 9, right - 16, y + policy_h - 8}, 11,
+        colors.secondary,
+        DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS);
+  y += policy_h + 10;
 }
 
 }  // namespace settings

@@ -4,6 +4,7 @@
 
 #include "RimeFlowSyncDialogs.h"
 #include "RimeFlowSyncService.h"
+#include "qrcodegen.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,9 @@ using rimeflow::sync::ClipboardHistoryEntry;
 using rimeflow::sync::InviteInfo;
 using rimeflow::sync::JoinPollResult;
 using rimeflow::sync::JoinSessionInfo;
+using rimeflow::sync::LanInviteInfo;
+using rimeflow::sync::LanJoinInfo;
+using rimeflow::sync::LanJoinResult;
 using rimeflow::sync::PairingRequestInfo;
 using rimeflow::sync::PeerInfo;
 using rimeflow::sync::SyncService;
@@ -171,6 +175,22 @@ std::wstring Shorten(std::wstring value, size_t limit) {
   return value;
 }
 
+std::string TrimWhitespace(const std::string& input) {
+  size_t start = 0;
+  while (start < input.size() &&
+         (input[start] == ' ' || input[start] == '\t' ||
+          input[start] == '\r' || input[start] == '\n')) {
+    ++start;
+  }
+  size_t end = input.size();
+  while (end > start &&
+         (input[end - 1] == ' ' || input[end - 1] == '\t' ||
+          input[end - 1] == '\r' || input[end - 1] == '\n')) {
+    --end;
+  }
+  return input.substr(start, end - start);
+}
+
 std::wstring ShortDeviceId(const std::string& device_id) {
   std::wstring wide = ToWide(device_id);
   if (wide.size() > 12) {
@@ -219,8 +239,169 @@ std::wstring DescribeError(const std::string& code, bool english) {
     return Text(english, L"The device no longer exists.",
                 L"设备已不存在。");
   }
+  if (code == "invalid_state") {
+    return Text(english,
+                L"This action is not allowed in the current state (this "
+                L"device may already be in a group, or is not the owner).",
+                L"当前状态不允许此操作（可能已加入其他设备组，或本机不是群主）。");
+  }
+  if (code == "invalid_invite") {
+    return Text(english, L"The pairing link is invalid or already used.",
+                L"配对链接无效或已经使用，请重新生成。");
+  }
+  if (code == "expired") {
+    return Text(english, L"The pairing link has expired.",
+                L"配对链接已过期，请重新生成。");
+  }
+  if (code == "already_paired") {
+    return Text(english,
+                L"This device is already in a group. Reset local pairing "
+                L"state before joining another group.",
+                L"本机已加入设备组，请先重置本地配对状态再加入其他设备组。");
+  }
+  if (code == "relay_not_configured") {
+    return Text(english, L"This action requires a self-hosted relay server.",
+                L"该操作需要先配置自建中继服务器。");
+  }
   return ToWide(code);
 }
+
+struct QrBitmapResult {
+  HBITMAP bitmap = nullptr;
+  bool too_large = false;
+};
+
+QrBitmapResult RenderQrBitmap(const std::string& text, int target_px) {
+  QrBitmapResult result;
+  if (text.empty()) {
+    return result;
+  }
+  try {
+    const auto ecc = text.size() > 2000 ? qrcodegen::QrCode::Ecc::LOW
+                                        : qrcodegen::QrCode::Ecc::MEDIUM;
+    const qrcodegen::QrCode qr =
+        qrcodegen::QrCode::encodeText(text.c_str(), ecc);
+    const int quiet = 4;
+    const int modules = qr.getSize() + quiet * 2;
+    int scale = target_px / modules;
+    if (scale < 1) {
+      scale = 1;
+    }
+    const int size_px = modules * scale;
+    BITMAPINFO bmi = {};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = size_px;
+    bmi.bmiHeader.biHeight = -size_px;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp =
+        CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp || !bits) {
+      if (bmp) {
+        DeleteObject(bmp);
+      }
+      return result;
+    }
+    std::uint32_t* pixels = static_cast<std::uint32_t*>(bits);
+    std::fill(pixels, pixels + static_cast<size_t>(size_px) * size_px,
+              0x00FFFFFFu);
+    for (int y = 0; y < qr.getSize(); ++y) {
+      for (int x = 0; x < qr.getSize(); ++x) {
+        if (!qr.getModule(x, y)) {
+          continue;
+        }
+        const int x0 = (x + quiet) * scale;
+        const int y0 = (y + quiet) * scale;
+        for (int dy = 0; dy < scale; ++dy) {
+          std::uint32_t* row = pixels + (y0 + dy) * size_px + x0;
+          for (int dx = 0; dx < scale; ++dx) {
+            row[dx] = 0x00000000u;
+          }
+        }
+      }
+    }
+    result.bitmap = bmp;
+  } catch (const std::exception&) {
+    result.too_large = true;
+  }
+  return result;
+}
+
+class TextPromptDialog {
+ public:
+  static bool Run(HWND parent,
+                  const wchar_t* title,
+                  const wchar_t* label,
+                  const wchar_t* ok_text,
+                  std::wstring& out) {
+    PromptParams params;
+    params.label = label;
+    params.ok_text = ok_text;
+    const INT_PTR result = ShowTemplateDialog(
+        parent, title, 430, 92, &TextPromptDialog::Proc,
+        reinterpret_cast<LPARAM>(&params));
+    if (result == IDOK) {
+      out = params.value;
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  struct PromptParams {
+    const wchar_t* label = L"";
+    const wchar_t* ok_text = L"OK";
+    std::wstring value;
+  };
+
+  static INT_PTR CALLBACK Proc(HWND hwnd,
+                               UINT message,
+                               WPARAM wparam,
+                               LPARAM lparam) {
+    auto* params = reinterpret_cast<PromptParams*>(
+        GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (message == WM_INITDIALOG) {
+      params = reinterpret_cast<PromptParams*>(lparam);
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(params));
+      CreateControl(hwnd, L"STATIC", params->label, SS_LEFT, 0, 10, 10, 410,
+                    12, 0);
+      HWND edit = CreateControl(hwnd, L"EDIT", L"",
+                                ES_AUTOHSCROLL | WS_TABSTOP, WS_EX_CLIENTEDGE,
+                                10, 26, 410, 14, kEditId);
+      CreateControl(hwnd, L"BUTTON", params->ok_text,
+                    BS_DEFPUSHBUTTON | WS_TABSTOP, 0, 250, 54, 80, 16, IDOK);
+      CreateControl(hwnd, L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 0,
+                    336, 54, 84, 16, IDCANCEL);
+      SetFocus(edit);
+      return FALSE;
+    }
+    if (!params) {
+      return FALSE;
+    }
+    if (message == WM_COMMAND) {
+      const UINT id = LOWORD(wparam);
+      if (id == IDOK) {
+        params->value = WindowText(GetDlgItem(hwnd, kEditId));
+        EndDialog(hwnd, IDOK);
+        return TRUE;
+      }
+      if (id == IDCANCEL) {
+        EndDialog(hwnd, IDCANCEL);
+        return TRUE;
+      }
+    }
+    if (message == WM_CLOSE) {
+      EndDialog(hwnd, IDCANCEL);
+      return TRUE;
+    }
+    return FALSE;
+  }
+
+  enum : int { kEditId = 4301 };
+};
 
 class AsyncRunner {
  public:
@@ -778,6 +959,435 @@ class InviteDialog {
   bool invite_expired_ = false;
 };
 
+class LanOwnerDialog {
+ public:
+  explicit LanOwnerDialog(SyncService& service) : service_(service) {}
+
+  INT_PTR DoModal(HWND parent) {
+    english_ = IsEnglishUi();
+    const INT_PTR result = ShowTemplateDialog(
+        parent,
+        Text(english_, L"RimeFlow LAN Pairing", L"RimeFlow 局域网配对"),
+        520, 400, &LanOwnerDialog::DialogProc,
+        reinterpret_cast<LPARAM>(this));
+    if (qr_bitmap_) {
+      DeleteObject(qr_bitmap_);
+      qr_bitmap_ = nullptr;
+    }
+    return result;
+  }
+
+ private:
+  static INT_PTR CALLBACK DialogProc(HWND hwnd,
+                                     UINT message,
+                                     WPARAM wparam,
+                                     LPARAM lparam) {
+    if (message == WM_INITDIALOG) {
+      auto* self = reinterpret_cast<LanOwnerDialog*>(lparam);
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA,
+                        reinterpret_cast<LONG_PTR>(self));
+      if (!self) {
+        return FALSE;
+      }
+      self->hwnd_ = hwnd;
+      self->runner_.SetHwnd(hwnd);
+      return self->OnInit();
+    }
+    auto* self = reinterpret_cast<LanOwnerDialog*>(
+        GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (!self) {
+      return FALSE;
+    }
+    if (message == kAsyncDoneMessage) {
+      self->runner_.Complete();
+      return TRUE;
+    }
+    if (message == WM_COMMAND) {
+      self->OnCommand(LOWORD(wparam), HIWORD(wparam));
+      return TRUE;
+    }
+    if (message == WM_CLOSE) {
+      self->OnClose();
+      return TRUE;
+    }
+    return FALSE;
+  }
+
+  INT_PTR OnInit() {
+    CreateChildren();
+    SetText(name_edit_, SyncService::DefaultDisplayName());
+    SetStatus(Text(
+        english_,
+        L"Enter a device name and click \"Create invite QR code\". No server "
+        L"is required; both devices should be on the same Wi-Fi.",
+        L"填写设备名称后点击「生成邀请二维码」。无需服务器，两台设备需在同一 Wi-Fi 或同一局域网。"));
+    UpdateControls();
+    SetFocus(create_button_);
+    return TRUE;
+  }
+
+  void CreateChildren() {
+    CreateControl(
+        hwnd_, L"STATIC",
+        Text(english_, L"Same Wi-Fi pair (no server required)",
+             L"同一 Wi-Fi 局域网配对（无需服务器）"),
+        SS_LEFT, 0, 10, 8, 500, 11, 0);
+    CreateControl(
+        hwnd_, L"STATIC",
+        Text(english_,
+             L"1) Create an invite  2) The other device joins with the link "
+             L"and sends back its join link  3) Verify the public key here  "
+             L"4) Send the confirmation link back to finish.",
+             L"1) 生成邀请  2) 对方在「通过链接加入」粘贴邀请链接并把加入链接发回  "
+             L"3) 在此核对公钥并确认  4) 把确认链接发回对方完成配对"),
+        SS_LEFT, 0, 10, 21, 500, 22, 0);
+    CreateControl(hwnd_, L"STATIC",
+                  Text(english_, L"Display name:", L"设备显示名称："),
+                  SS_LEFT, 0, 10, 47, 200, 11, 0);
+    name_edit_ = CreateControl(
+        hwnd_, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, WS_EX_CLIENTEDGE,
+        10, 59, 240, 14, kNameEdit);
+    create_button_ = CreateControl(
+        hwnd_, L"BUTTON",
+        Text(english_, L"Create invite QR code", L"生成邀请二维码"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 260, 57, 160, 16, kCreateButton);
+    status_label_ = CreateControl(hwnd_, L"STATIC", L"", SS_LEFT | SS_NOPREFIX,
+                                  0, 10, 78, 500, 30, kStatusLabel);
+    qr_static_ = CreateControl(hwnd_, L"STATIC", L"",
+                               SS_BITMAP | SS_CENTERIMAGE, 0, 10, 114, 150,
+                               150, kQrStatic);
+    qr_note_ = CreateControl(hwnd_, L"STATIC", L"", SS_LEFT | SS_NOPREFIX, 0,
+                             10, 268, 150, 28, kQrNote);
+    CreateControl(hwnd_, L"STATIC",
+                  Text(english_, L"Pairing link (do not share publicly):",
+                       L"配对链接（请勿公开分享）："),
+                  SS_LEFT, 0, 170, 114, 340, 11, 0);
+    uri_edit_ = CreateControl(
+        hwnd_, L"EDIT", L"",
+        ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | ES_NOHIDESEL |
+            WS_VSCROLL,
+        WS_EX_CLIENTEDGE, 170, 127, 340, 50, kUriEdit);
+    copy_button_ = CreateControl(
+        hwnd_, L"BUTTON", Text(english_, L"Copy link", L"复制链接"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 170, 184, 130, 16, kCopyButton);
+    paste_join_button_ = CreateControl(
+        hwnd_, L"BUTTON",
+        Text(english_, L"Paste join link and confirm…",
+             L"粘贴对方加入链接并确认…"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 306, 184, 204, 16, kPasteJoinButton);
+    CreateControl(
+        hwnd_, L"STATIC",
+        Text(english_,
+             L"After the other device accepts the invite, paste its "
+             L"rimeflow://lan-pair-join link here and verify the full Ed25519 "
+             L"public key before approving.",
+             L"对方用本邀请生成加入链接后，请粘贴它的 rimeflow://lan-pair-join 链接，"
+             L"核对完整 Ed25519 公钥后再确认加入。"),
+        SS_LEFT, 0, 170, 208, 340, 48, 0);
+    relay_button_ = CreateControl(
+        hwnd_, L"BUTTON",
+        Text(english_, L"Use self-hosted relay server…",
+             L"改用自建中继服务器…"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 10, 374, 190, 16, kRelayButton);
+    close_button_ = CreateControl(
+        hwnd_, L"BUTTON", Text(english_, L"Close", L"关闭"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 420, 374, 90, 16, IDCANCEL);
+  }
+
+  void OnCommand(UINT id, UINT code) {
+    if (id == IDCANCEL && code == BN_CLICKED) {
+      OnClose();
+      return;
+    }
+    if (id == kCreateButton && code == BN_CLICKED) {
+      OnCreateInvite();
+      return;
+    }
+    if (id == kCopyButton && code == BN_CLICKED) {
+      OnCopyLink();
+      return;
+    }
+    if (id == kPasteJoinButton && code == BN_CLICKED) {
+      OnPasteJoin();
+      return;
+    }
+    if (id == kRelayButton && code == BN_CLICKED) {
+      if (runner_.IsBusy()) {
+        return;
+      }
+      EndDialog(hwnd_, IDRETRY);
+    }
+  }
+
+  void OnClose() {
+    if (runner_.IsBusy()) {
+      SetStatus(Text(english_,
+                     L"Please wait for the current operation to finish.",
+                     L"请等待当前操作完成。"));
+      return;
+    }
+    EndDialog(hwnd_, IDCANCEL);
+  }
+
+  void SetStatus(const std::wstring& text) { SetText(status_label_, text); }
+
+  void SetQrBitmap(HBITMAP bmp) {
+    HBITMAP old = qr_bitmap_;
+    qr_bitmap_ = bmp;
+    if (qr_static_) {
+      SendMessageW(qr_static_, STM_SETIMAGE, IMAGE_BITMAP,
+                   reinterpret_cast<LPARAM>(bmp));
+    }
+    if (old) {
+      DeleteObject(old);
+    }
+  }
+
+  void ShowQr(const std::string& uri) {
+    QrBitmapResult qr = RenderQrBitmap(uri, 210);
+    SetQrBitmap(qr.bitmap);
+    if (qr.bitmap) {
+      SetText(qr_note_, L"");
+    } else if (qr.too_large) {
+      SetText(qr_note_,
+              Text(english_,
+                   L"Link is too long for a QR code; copy the link instead.",
+                   L"链接较长，无法完整生成二维码，请直接复制链接发送给对方。"));
+    } else {
+      SetText(qr_note_,
+              Text(english_, L"QR code unavailable; copy the link instead.",
+                   L"二维码生成失败，请直接复制链接发送给对方。"));
+    }
+  }
+
+  void UpdateControls() {
+    const bool busy = runner_.IsBusy();
+    const bool expired = lan_pending_ && expires_at_ > 0 &&
+                         SyncService::NowUnixMs() >= expires_at_;
+    EnableWindow(name_edit_, !busy);
+    EnableWindow(create_button_, !busy);
+    EnableWindow(copy_button_, !busy && !active_uri_.empty());
+    EnableWindow(paste_join_button_, !busy && lan_pending_ && !expired);
+    EnableWindow(relay_button_, !busy);
+    EnableWindow(close_button_, !busy);
+  }
+
+  void OnCreateInvite() {
+    if (runner_.IsBusy()) {
+      return;
+    }
+    std::string display_name = WindowTextUtf8(name_edit_);
+    if (display_name.empty()) {
+      display_name = SyncService::DefaultDisplayName();
+    }
+    auto invite = std::make_shared<LanInviteInfo>();
+    auto error = std::make_shared<std::string>();
+    SyncService* service = &service_;
+    SetStatus(Text(english_, L"Creating a LAN invitation…",
+                   L"正在生成局域网邀请…"));
+    runner_.Start(
+        [service, display_name, invite, error] {
+          if (!service->CreateLanInvite(display_name, *invite, *error)) {
+            *error = error->empty() ? "create_lan_invite_failed" : *error;
+          }
+        },
+        [this, invite, error] {
+          if (!error->empty()) {
+            active_uri_.clear();
+            lan_pending_ = false;
+            expires_at_ = 0;
+            SetText(uri_edit_, L"");
+            SetQrBitmap(nullptr);
+            SetText(qr_note_, L"");
+            SetStatus(DescribeError(*error, english_));
+            UpdateControls();
+            return;
+          }
+          active_uri_ = invite->uri;
+          lan_pending_ = true;
+          expires_at_ = invite->expires_at_unix_ms;
+          SetText(uri_edit_, active_uri_);
+          ShowQr(active_uri_);
+          SetStatus(Text(
+              english_,
+              L"LAN invitation created. Ask the other device to join with "
+              L"this link (or scan the QR code), then paste the join link it "
+              L"gives you here.",
+              L"局域网邀请已生成。请让对方扫描二维码或在「通过链接加入」粘贴本邀请链接，"
+              L"再把对方生成的加入链接发回，点击「粘贴对方加入链接并确认…」。"));
+          UpdateControls();
+        });
+    UpdateControls();
+  }
+
+  void OnCopyLink() {
+    if (active_uri_.empty()) {
+      return;
+    }
+    if (service_.CopyTextToClipboardLocalOnly(active_uri_)) {
+      SetStatus(
+          Text(english_,
+               L"Pairing link copied locally. It is intentionally not synced.",
+               L"配对链接已复制到本机剪贴板，且不会通过同步发送。"));
+    } else {
+      SetStatus(Text(english_, L"Failed to copy the pairing link.",
+                     L"复制配对链接失败。"));
+    }
+  }
+
+  void OnPasteJoin() {
+    if (runner_.IsBusy() || !lan_pending_) {
+      return;
+    }
+    if (expires_at_ > 0 && SyncService::NowUnixMs() >= expires_at_) {
+      lan_pending_ = false;
+      SetStatus(Text(english_,
+                     L"The invitation has expired. Create a new invitation.",
+                     L"当前邀请已过期，请重新生成。"));
+      UpdateControls();
+      return;
+    }
+    std::wstring join_uri_wide;
+    if (!TextPromptDialog::Run(
+            hwnd_,
+            Text(english_, L"Paste join link", L"粘贴加入链接"),
+            Text(english_,
+                 L"Paste the rimeflow://lan-pair-join?data=... link from the "
+                 L"other device:",
+                 L"请粘贴另一台设备生成的 rimeflow://lan-pair-join?data=... 加入链接："),
+            Text(english_, L"Next", L"下一步"), join_uri_wide)) {
+      return;
+    }
+    const std::string join_uri = TrimWhitespace(ToUtf8(join_uri_wide));
+    if (join_uri.empty()) {
+      return;
+    }
+    auto info = std::make_shared<LanJoinInfo>();
+    auto error = std::make_shared<std::string>();
+    SyncService* service = &service_;
+    SetStatus(Text(english_, L"Checking the join link…",
+                   L"正在核对加入链接…"));
+    runner_.Start(
+        [service, join_uri, info, error] {
+          if (!service->InspectLanJoin(join_uri, *info, *error)) {
+            *error = error->empty() ? "invalid_lan_join" : *error;
+          }
+        },
+        [this, join_uri, info, error] {
+          if (!error->empty()) {
+            SetStatus(DescribeError(*error, english_));
+            UpdateControls();
+            return;
+          }
+          std::wstring question = Text(english_, L"Allow this device to join?",
+                                       L"允许此设备加入设备组？");
+          question += L"\n\n";
+          question += Text(english_, L"Display name: ", L"设备名称：");
+          question += DisplayNameOrId(info->display_name, info->device_id);
+          question += L"\n";
+          question += Text(english_, L"Platform: ", L"平台：");
+          question += ToWide(info->platform);
+          question += L"\n";
+          question += Text(english_, L"Device ID: ", L"设备 ID：");
+          question += ToWide(info->device_id);
+          question += L"\n\n";
+          question += Text(english_,
+                           L"Verify this exact Ed25519 public key on the other "
+                           L"device:",
+                           L"请核对另一台设备上显示的完整 Ed25519 公钥：");
+          question += L"\n";
+          question += ToWide(info->ed25519_public_key);
+          question += L"\n\n";
+          question += Text(english_, L"Approve only when both sides match.",
+                           L"仅在两端完全一致时确认加入。");
+          if (MessageBoxW(hwnd_, question.c_str(),
+                          Text(english_, L"Confirm LAN pairing",
+                               L"确认局域网配对"),
+                          MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) !=
+              IDOK) {
+            SetStatus(Text(english_,
+                           L"Cancelled. You can paste the join link again.",
+                           L"已取消确认，可重新粘贴加入链接。"));
+            UpdateControls();
+            return;
+          }
+          auto confirm_uri = std::make_shared<std::string>();
+          SyncService* confirm_service = &service_;
+          SetStatus(Text(english_,
+                         L"Issuing member certificate and confirming…",
+                         L"正在签发成员证书并确认加入…"));
+          runner_.Start(
+              [confirm_service, join_uri, confirm_uri, error] {
+                error->clear();
+                if (!confirm_service->ConfirmLanJoin(join_uri, *confirm_uri,
+                                                     *error)) {
+                  *error = error->empty() ? "confirm_lan_join_failed" : *error;
+                }
+              },
+              [this, confirm_uri, error] {
+                if (!error->empty()) {
+                  SetStatus(DescribeError(*error, english_));
+                  UpdateControls();
+                  return;
+                }
+                active_uri_ = *confirm_uri;
+                lan_pending_ = false;
+                SetText(uri_edit_, active_uri_);
+                ShowQr(active_uri_);
+                std::vector<PeerInfo> peers;
+                std::string ignore;
+                const size_t count =
+                    service_.GetDevices(peers, ignore) ? peers.size() : 0;
+                std::wstring message =
+                    Text(english_,
+                         L"Device approved. Send the confirmation link back "
+                         L"to the other device to finish pairing.",
+                         L"已确认加入。请把确认链接发回给对方设备，对方粘贴后即可完成配对。");
+                if (count > 0) {
+                  message += L" (";
+                  message += std::to_wstring(count);
+                  message += Text(english_, L" devices)", L" 台设备)");
+                }
+                SetStatus(message);
+                UpdateControls();
+              });
+          UpdateControls();
+        });
+    UpdateControls();
+  }
+
+  enum : int {
+    kNameEdit = 2201,
+    kCreateButton = 2202,
+    kStatusLabel = 2203,
+    kQrStatic = 2204,
+    kUriEdit = 2205,
+    kCopyButton = 2206,
+    kPasteJoinButton = 2207,
+    kQrNote = 2208,
+    kRelayButton = 2209,
+  };
+
+  SyncService& service_;
+  AsyncRunner runner_;
+  bool english_ = false;
+  HWND hwnd_ = nullptr;
+  HWND name_edit_ = nullptr;
+  HWND create_button_ = nullptr;
+  HWND status_label_ = nullptr;
+  HWND qr_static_ = nullptr;
+  HWND qr_note_ = nullptr;
+  HWND uri_edit_ = nullptr;
+  HWND copy_button_ = nullptr;
+  HWND paste_join_button_ = nullptr;
+  HWND relay_button_ = nullptr;
+  HWND close_button_ = nullptr;
+  HBITMAP qr_bitmap_ = nullptr;
+  std::string active_uri_;
+  bool lan_pending_ = false;
+  int64_t expires_at_ = 0;
+};
+
 class JoinDialog {
  public:
   explicit JoinDialog(SyncService& service) : service_(service) {}
@@ -833,8 +1443,10 @@ class JoinDialog {
   INT_PTR OnInit() {
     CreateControl(
         hwnd_, L"STATIC",
-        Text(english_, L"Paste the pairing link generated by the owner device:",
-             L"粘贴群主设备生成的一次性配对链接："),
+        Text(english_,
+             L"Paste the link from the owner device (rimeflow://pair?... or "
+             L"rimeflow://lan-pair?...):",
+             L"粘贴发起方生成的配对链接（rimeflow://pair?... 或 rimeflow://lan-pair?...）："),
         SS_LEFT, 0, 10, 10, 500, 11, 0);
     uri_edit_ = CreateControl(
         hwnd_, L"EDIT", L"",
@@ -866,6 +1478,15 @@ class JoinDialog {
         hwnd_, L"BUTTON",
         Text(english_, L"Check approval", L"检查是否已批准"),
         BS_PUSHBUTTON | WS_TABSTOP, 0, 10, 219, 180, 18, kCheckButton);
+    copy_join_button_ = CreateControl(
+        hwnd_, L"BUTTON", Text(english_, L"Copy join link", L"复制加入链接"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 200, 219, 130, 18, kCopyJoinButton);
+    finish_button_ = CreateControl(
+        hwnd_, L"BUTTON",
+        Text(english_, L"Finish pairing", L"完成配对"),
+        BS_PUSHBUTTON | WS_TABSTOP, 0, 340, 219, 170, 18, kFinishButton);
+    ShowWindow(copy_join_button_, SW_HIDE);
+    ShowWindow(finish_button_, SW_HIDE);
     close_button_ = CreateControl(
         hwnd_, L"BUTTON", Text(english_, L"Close", L"关闭"),
         BS_PUSHBUTTON | WS_TABSTOP, 0, 410, 248, 100, 18, IDCANCEL);
@@ -886,6 +1507,14 @@ class JoinDialog {
     }
     if (id == kCheckButton && code == BN_CLICKED) {
       StartPoll();
+      return;
+    }
+    if (id == kCopyJoinButton && code == BN_CLICKED) {
+      OnCopyJoinLink();
+      return;
+    }
+    if (id == kFinishButton && code == BN_CLICKED) {
+      OnFinishLanJoin();
     }
   }
 
@@ -903,25 +1532,41 @@ class JoinDialog {
   void UpdateControls() {
     const bool busy = runner_.IsBusy();
     EnableWindow(uri_edit_, !busy && !confirmed_);
-    EnableWindow(name_edit_, !busy && !confirmed_ && !waiting_);
-    EnableWindow(submit_button_, !busy && !confirmed_ && !waiting_);
+    EnableWindow(name_edit_, !busy && !confirmed_ && !waiting_ && !lan_pending_);
+    EnableWindow(submit_button_, !busy && !confirmed_ && !waiting_ && !lan_pending_);
     EnableWindow(check_button_, !busy && waiting_ && !confirmed_);
+    EnableWindow(copy_join_button_, !busy && !confirmed_ && !lan_join_uri_.empty());
+    EnableWindow(finish_button_, !busy && !confirmed_ && lan_pending_);
     EnableWindow(close_button_, !busy);
+    const bool show_lan = !lan_join_uri_.empty();
+    ShowWindow(copy_join_button_, show_lan ? SW_SHOW : SW_HIDE);
+    ShowWindow(finish_button_, show_lan ? SW_SHOW : SW_HIDE);
+    ShowWindow(check_button_, show_lan ? SW_HIDE : SW_SHOW);
   }
 
   void OnSubmit() {
     if (runner_.IsBusy() || waiting_ || confirmed_) {
       return;
     }
-    const std::string uri = WindowTextUtf8(uri_edit_);
+    const std::string uri = TrimWhitespace(WindowTextUtf8(uri_edit_));
     if (uri.empty()) {
-      SetStatus(Text(english_, L"Paste a rimeflow://pair?... link first.",
-                     L"请先粘贴 rimeflow://pair?... 配对链接。"));
+      SetStatus(Text(english_,
+                     L"Paste a rimeflow://pair? or rimeflow://lan-pair? link "
+                     L"first.",
+                     L"请先粘贴 rimeflow://pair?... 或 rimeflow://lan-pair?... 配对链接。"));
       return;
     }
     std::string display_name = WindowTextUtf8(name_edit_);
     if (display_name.empty()) {
       display_name = SyncService::DefaultDisplayName();
+    }
+    if (uri.rfind("rimeflow://lan-pair?", 0) == 0) {
+      SubmitLanInvite(uri, display_name);
+      return;
+    }
+    if (uri.rfind("rimeflow://lan-pair-confirm?", 0) == 0) {
+      OnFinishLanJoin();
+      return;
     }
     auto session = std::make_shared<JoinSessionInfo>();
     auto error = std::make_shared<std::string>();
@@ -1018,6 +1663,117 @@ class JoinDialog {
     UpdateControls();
   }
 
+  void SubmitLanInvite(const std::string& invite_uri,
+                       const std::string& display_name) {
+    auto result = std::make_shared<LanJoinResult>();
+    auto error = std::make_shared<std::string>();
+    SyncService* service = &service_;
+    SetStatus(Text(english_, L"Generating join link…",
+                   L"正在生成加入链接…"));
+    runner_.Start(
+        [service, invite_uri, display_name, result, error] {
+          if (!service->AcceptLanInvite(invite_uri, display_name, *result,
+                                        *error)) {
+            *error = error->empty() ? "accept_lan_invite_failed" : *error;
+          }
+        },
+        [this, result, error] {
+          if (!error->empty()) {
+            SetStatus(DescribeError(*error, english_));
+            UpdateControls();
+            return;
+          }
+          lan_join_uri_ = result->join_uri;
+          lan_pending_ = true;
+          SetText(uri_edit_, lan_join_uri_);
+          SetText(own_key_edit_, result->public_key);
+          SetStatus(Text(
+              english_,
+              L"Join link generated (shown above). Send it to the owner "
+              L"device for public-key verification. After the owner approves, "
+              L"paste the rimeflow://lan-pair-confirm?data=... link above and "
+              L"click \"Finish pairing\".",
+              L"加入链接已生成（见上方输入框）。请把它发给群主核对公钥；群主确认后会"
+              L"把 rimeflow://lan-pair-confirm?data=... 确认链接发回，粘贴到上方输入框"
+              L"后点击「完成配对」。"));
+          UpdateControls();
+        });
+    UpdateControls();
+  }
+
+  void OnCopyJoinLink() {
+    if (lan_join_uri_.empty()) {
+      return;
+    }
+    if (service_.CopyTextToClipboardLocalOnly(lan_join_uri_)) {
+      SetStatus(Text(english_,
+                     L"Join link copied locally. Send it to the owner device.",
+                     L"加入链接已复制到本机剪贴板，请发给群主设备核对公钥。"));
+    } else {
+      SetStatus(Text(english_, L"Failed to copy the join link.",
+                     L"复制加入链接失败。"));
+    }
+  }
+
+  void OnFinishLanJoin() {
+    if (runner_.IsBusy() || confirmed_) {
+      return;
+    }
+    const std::string confirm_uri = TrimWhitespace(WindowTextUtf8(uri_edit_));
+    if (confirm_uri.rfind("rimeflow://lan-pair-confirm?", 0) != 0) {
+      SetStatus(Text(
+          english_,
+          L"Paste the rimeflow://lan-pair-confirm?data=... link from the "
+          L"owner device first.",
+          L"请先粘贴群主设备返回的 rimeflow://lan-pair-confirm?data=... 确认链接。"));
+      return;
+    }
+    auto error = std::make_shared<std::string>();
+    SyncService* service = &service_;
+    SetStatus(Text(english_, L"Finishing pairing…", L"正在完成配对…"));
+    runner_.Start(
+        [service, confirm_uri, error] {
+          if (!service->FinishLanJoin(confirm_uri, *error)) {
+            *error = error->empty() ? "finish_lan_join_failed" : *error;
+          }
+        },
+        [this, error] {
+          if (!error->empty()) {
+            if (*error == "not_configured") {
+              SetStatus(Text(
+                  english_,
+                  L"Generate a join link from the owner's invite link first, "
+                  L"then paste the confirmation link.",
+                  L"请先粘贴发起方的邀请链接生成加入链接，再粘贴确认链接完成配对。"));
+            } else {
+              SetStatus(DescribeError(*error, english_));
+            }
+            UpdateControls();
+            return;
+          }
+          confirmed_ = true;
+          lan_pending_ = false;
+          KillTimer(hwnd_, kPollTimerId);
+          std::vector<PeerInfo> peers;
+          std::string ignore;
+          const size_t count =
+              service_.GetDevices(peers, ignore) ? peers.size() : 0;
+          std::wstring message = Text(
+              english_,
+              L"Pairing confirmed. Clipboard sync is off by default; enable "
+              L"it in settings.",
+              L"配对成功。剪贴板同步默认关闭，请在设置中手动开启。");
+          if (count > 0) {
+            message += L" (";
+            message += std::to_wstring(count);
+            message += Text(english_, L" devices)", L" 台设备)");
+          }
+          SetStatus(message);
+          UpdateControls();
+        });
+    UpdateControls();
+  }
+
   enum : int {
     kUriEdit = 2101,
     kNameEdit = 2102,
@@ -1025,6 +1781,8 @@ class JoinDialog {
     kOwnKeyEdit = 2104,
     kStatusLabel = 2105,
     kCheckButton = 2106,
+    kCopyJoinButton = 2107,
+    kFinishButton = 2108,
   };
 
   SyncService& service_;
@@ -1037,8 +1795,12 @@ class JoinDialog {
   HWND own_key_edit_ = nullptr;
   HWND status_label_ = nullptr;
   HWND check_button_ = nullptr;
+  HWND copy_join_button_ = nullptr;
+  HWND finish_button_ = nullptr;
   HWND close_button_ = nullptr;
   JoinSessionInfo session_;
+  std::string lan_join_uri_;
+  bool lan_pending_ = false;
   bool waiting_ = false;
   bool confirmed_ = false;
 };
@@ -1451,6 +2213,15 @@ class SyncCenterDialog {
 }  // namespace
 
 void RimeFlowSyncUi::ShowInviteDialog(SyncService& service, HWND parent) {
+  const auto status = service.GetStatus();
+  if (status.server_url.empty()) {
+    LanOwnerDialog lan_dialog(service);
+    if (lan_dialog.DoModal(parent) == IDRETRY) {
+      InviteDialog relay_dialog(service);
+      relay_dialog.DoModal(parent);
+    }
+    return;
+  }
   InviteDialog dialog(service);
   dialog.DoModal(parent);
 }

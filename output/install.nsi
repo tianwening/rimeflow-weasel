@@ -427,6 +427,26 @@ program_files:
 
   SetOutPath $INSTDIR
 
+!if ${RIMEFLOW_BUILD} == 1
+  ; Allow LAN direct sync only on the Windows "Private" network profile.
+  ; Public and Domain profiles are intentionally left untouched.
+  DetailPrint "Configuring RimeFlow LAN direct firewall rules (Private profile only)..."
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="RimeFlow LAN Direct TCP 49871"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="RimeFlow LAN Direct UDP 49872"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="RimeFlow LAN Direct TCP 49871" dir=in action=allow program="$INSTDIR\${SERVER_NAME}" protocol=TCP localport=49871 profile=private enable=yes'
+  Pop $0
+  ${If} $0 != "0"
+    DetailPrint "Warning: RimeFlow TCP firewall rule could not be added: $0"
+  ${EndIf}
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name="RimeFlow LAN Direct UDP 49872" dir=in action=allow program="$INSTDIR\${SERVER_NAME}" protocol=UDP localport=49872 profile=private enable=yes'
+  Pop $0
+  ${If} $0 != "0"
+    DetailPrint "Warning: RimeFlow UDP firewall rule could not be added: $0"
+  ${EndIf}
+!endif
+
   ; test /T flag for zh_TW locale
   StrCpy $R2 "/i"
   ${GetParameters} $R0
@@ -531,6 +551,14 @@ FunctionEnd
 Section "Uninstall"
 
   ExecWait '"$INSTDIR\${SERVER_NAME}" /quit'
+
+!if ${RIMEFLOW_BUILD} == 1
+  ; Remove only the exact Private-profile LAN direct rules created by install.
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="RimeFlow LAN Direct TCP 49871"'
+  Pop $0
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name="RimeFlow LAN Direct UDP 49872"'
+  Pop $0
+!endif
 
   ExecWait '"$INSTDIR\WeaselSetup.exe" /u' $R3
 !if ${RIMEFLOW_BUILD} == 1

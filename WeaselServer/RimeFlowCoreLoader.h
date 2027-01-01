@@ -49,6 +49,12 @@ class CoreLoader {
   using FnClientPrepareListPairingRequests = char*(__cdecl*)(const RimeFlowClient*, const char*);
   using FnClientParsePairingRequests = char*(__cdecl*)(RimeFlowClient*, uint16_t, const char*);
   using FnClientPrepareConfirmRequest = char*(__cdecl*)(const RimeFlowClient*, const char*, const char*, const char*, int64_t);
+  using FnClientInitLocalOwner = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t);
+  using FnClientCreateLanInvite = char*(__cdecl*)(RimeFlowClient*, int64_t, int64_t);
+  using FnClientAcceptLanInvite = char*(__cdecl*)(RimeFlowClient*, const char*, const char*, int64_t);
+  using FnClientInspectLanJoin = char*(__cdecl*)(const RimeFlowClient*, const char*);
+  using FnClientConfirmLanJoin = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t);
+  using FnClientFinishLanJoin = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t);
 
   using FnClientPrepareListDevices = char*(__cdecl*)(const RimeFlowClient*);
   using FnClientApplyDevices = char*(__cdecl*)(RimeFlowClient*, uint16_t, const char*);
@@ -61,6 +67,15 @@ class CoreLoader {
   using FnClientApplyAck = char*(__cdecl*)(RimeFlowClient*, uint16_t, const char*);
   using FnClientPrepareSyncStatus = char*(__cdecl*)(const RimeFlowClient*);
   using FnClientApplySyncStatus = char*(__cdecl*)(RimeFlowClient*, uint16_t, const char*);
+  using FnClientIssueGroupRoster = char*(__cdecl*)(RimeFlowClient*, int64_t);
+  using FnClientApplyGroupRoster = char*(__cdecl*)(RimeFlowClient*, const char*);
+  using FnClientPrepareGroupRosterSend = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t);
+  using FnClientDirectStart = char*(__cdecl*)(RimeFlowClient*, int32_t, int32_t);
+  using FnClientDirectStop = char*(__cdecl*)(RimeFlowClient*);
+  using FnClientDirectStatus = char*(__cdecl*)(const RimeFlowClient*);
+  using FnClientDirectPollEvents = char*(__cdecl*)(const RimeFlowClient*, uint32_t);
+  using FnClientDirectConnect = char*(__cdecl*)(const RimeFlowClient*, const char*, const char*, int32_t);
+  using FnClientDirectDispatchClipboard = char*(__cdecl*)(RimeFlowClient*, const char*, int64_t, const char*);
 
   CoreLoader() = default;
   ~CoreLoader() { Unload(); }
@@ -174,6 +189,12 @@ class CoreLoader {
   FnClientPrepareListPairingRequests client_prepare_list_pairing_requests = nullptr;
   FnClientParsePairingRequests client_parse_pairing_requests = nullptr;
   FnClientPrepareConfirmRequest client_prepare_confirm_request = nullptr;
+  FnClientInitLocalOwner client_init_local_owner = nullptr;
+  FnClientCreateLanInvite client_create_lan_invite = nullptr;
+  FnClientAcceptLanInvite client_accept_lan_invite = nullptr;
+  FnClientInspectLanJoin client_inspect_lan_join = nullptr;
+  FnClientConfirmLanJoin client_confirm_lan_join = nullptr;
+  FnClientFinishLanJoin client_finish_lan_join = nullptr;
 
   FnClientPrepareListDevices client_prepare_list_devices = nullptr;
   FnClientApplyDevices client_apply_devices = nullptr;
@@ -186,6 +207,15 @@ class CoreLoader {
   FnClientApplyAck client_apply_ack = nullptr;
   FnClientPrepareSyncStatus client_prepare_sync_status = nullptr;
   FnClientApplySyncStatus client_apply_sync_status = nullptr;
+  FnClientIssueGroupRoster client_issue_group_roster = nullptr;
+  FnClientApplyGroupRoster client_apply_group_roster = nullptr;
+  FnClientPrepareGroupRosterSend client_prepare_group_roster_send = nullptr;
+  FnClientDirectStart client_direct_start = nullptr;
+  FnClientDirectStop client_direct_stop = nullptr;
+  FnClientDirectStatus client_direct_status = nullptr;
+  FnClientDirectPollEvents client_direct_poll_events = nullptr;
+  FnClientDirectConnect client_direct_connect = nullptr;
+  FnClientDirectDispatchClipboard client_direct_dispatch_clipboard = nullptr;
 
  private:
   template <typename T>
@@ -234,6 +264,12 @@ class CoreLoader {
         Bind(client_prepare_list_pairing_requests, "rimeflow_client_prepare_list_pairing_requests") &&
         Bind(client_parse_pairing_requests, "rimeflow_client_parse_pairing_requests") &&
         Bind(client_prepare_confirm_request, "rimeflow_client_prepare_confirm_request") &&
+        Bind(client_init_local_owner, "rimeflow_client_init_local_owner") &&
+        Bind(client_create_lan_invite, "rimeflow_client_create_lan_invite") &&
+        Bind(client_accept_lan_invite, "rimeflow_client_accept_lan_invite") &&
+        Bind(client_inspect_lan_join, "rimeflow_client_inspect_lan_join") &&
+        Bind(client_confirm_lan_join, "rimeflow_client_confirm_lan_join") &&
+        Bind(client_finish_lan_join, "rimeflow_client_finish_lan_join") &&
         Bind(client_prepare_list_devices, "rimeflow_client_prepare_list_devices") &&
         Bind(client_apply_devices, "rimeflow_client_apply_devices") &&
         Bind(client_prepare_revoke_device, "rimeflow_client_prepare_revoke_device") &&
@@ -243,7 +279,16 @@ class CoreLoader {
         Bind(client_prepare_ack, "rimeflow_client_prepare_ack") &&
         Bind(client_apply_ack, "rimeflow_client_apply_ack") &&
         Bind(client_prepare_sync_status, "rimeflow_client_prepare_sync_status") &&
-        Bind(client_apply_sync_status, "rimeflow_client_apply_sync_status");
+        Bind(client_apply_sync_status, "rimeflow_client_apply_sync_status") &&
+        Bind(client_issue_group_roster, "rimeflow_client_issue_group_roster") &&
+        Bind(client_apply_group_roster, "rimeflow_client_apply_group_roster") &&
+        Bind(client_prepare_group_roster_send, "rimeflow_client_prepare_group_roster_send") &&
+        Bind(client_direct_start, "rimeflow_client_direct_start") &&
+        Bind(client_direct_stop, "rimeflow_client_direct_stop") &&
+        Bind(client_direct_status, "rimeflow_client_direct_status") &&
+        Bind(client_direct_poll_events, "rimeflow_client_direct_poll_events") &&
+        Bind(client_direct_connect, "rimeflow_client_direct_connect") &&
+        Bind(client_direct_dispatch_clipboard, "rimeflow_client_direct_dispatch_clipboard");
     loaded_ = ok;
     return ok;
   }

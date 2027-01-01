@@ -2,6 +2,13 @@
 
 #ifdef RIMEFLOW_BUILD
 
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+
 #include "RimeFlowSettingsInternal.h"
 
 #include <algorithm>
@@ -22,6 +29,9 @@
 namespace rimeflow {
 namespace settings {
 
+LRESULT CALLBACK SettingsWindowProc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK SettingsContentProc(HWND, UINT, WPARAM, LPARAM);
+
 namespace {
 
 constexpr int kSidebarLogicalWidth = 200;
@@ -37,9 +47,6 @@ std::mutex g_portal_mutex;
 HWND g_portal_hwnd = nullptr;
 bool g_has_pending_route = false;
 SettingsRoute g_pending_route = SettingsRoute::Appearance;
-
-LRESULT CALLBACK SettingsWindowProc(HWND, UINT, WPARAM, LPARAM);
-LRESULT CALLBACK SettingsContentProc(HWND, UINT, WPARAM, LPARAM);
 
 bool IsColorDark(COLORREF color) {
   return (GetRValue(color) * 299 + GetGValue(color) * 587 +
@@ -566,11 +573,18 @@ void SettingsWindowImpl::RefreshSyncStatus() {
       nav_labels_[4] = Tr(L"Device unauthorized", L"设备未授权");
     } else if (last_sync_status_.device_id.empty()) {
       nav_labels_[4] = Tr(L"Not paired", L"尚未配对设备");
+    } else if (last_sync_status_.direct_peer_count > 0) {
+      nav_labels_[4] = Tr(L"LAN direct", L"局域网直连");
     } else if (last_sync_status_.phase == "ready") {
       nav_labels_[4] =
           last_sync_status_.peer_count > 0
               ? (Tr(L"Sync connected", L"设备同步正常"))
               : Tr(L"Sync connected", L"同步已连接");
+    } else if (last_sync_status_.server_url.empty()) {
+      nav_labels_[4] =
+          last_sync_status_.sync_clipboard
+              ? Tr(L"Waiting for same Wi-Fi devices", L"等待同一 Wi-Fi 设备")
+              : Tr(L"Paired · LAN", L"已配对 · 局域网");
     } else {
       nav_labels_[4] = Tr(L"Reconnecting", L"正在重新连接");
     }
@@ -1180,7 +1194,9 @@ void SettingsWindowImpl::DrawWidget(const Widget& widget,
       break;
     }
     case WidgetStyle::Link: {
-      ui::FillRectColor(hdc, rect, colors.card);
+      ui::FillRectColor(
+          hdc, rect,
+          widget.surface == CLR_INVALID ? colors.card : widget.surface);
       ui::Text(hdc, widget.label, rect, S(13), disabled ? colors.disabled
                                                        : colors.accent,
                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -1243,30 +1259,52 @@ void SettingsWindowImpl::DrawWidget(const Widget& widget,
       break;
     }
     case WidgetStyle::TriRow: {
-      ui::FillRectColor(hdc, rect, colors.card);
-      RECT check = {rect.left + S(16),
-                    rect.top + (rect.bottom - rect.top - S(18)) / 2,
-                    rect.left + S(34),
-                    rect.top + (rect.bottom - rect.top + S(18)) / 2};
+      ui::FillRectColor(
+          hdc, rect,
+          widget.surface == CLR_INVALID ? colors.card : widget.surface);
+      const int pad_x = S(14);
+      RECT check = {rect.left + pad_x, rect.top + S(7),
+                    rect.left + pad_x + S(18), rect.top + S(25)};
       DrawCheckbox(hdc, check, widget.check_state, !disabled, colors);
-      RECT title = {rect.left + S(46), rect.top + S(7),
-                    rect.right - S(86), rect.top + S(29)};
-      ui::Text(hdc, widget.label, title, S(13), text_color,
-               DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-      if (!widget.sublabel.empty()) {
-        RECT sub = {rect.left + S(46), rect.top + S(25),
-                    rect.right - S(86), rect.bottom - S(4)};
-        ui::Text(hdc, widget.sublabel, sub, S(11), colors.secondary,
-                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-      }
+      const int content_left = rect.left + pad_x + S(28);
+      int content_right = rect.right - pad_x;
       if (!widget.auxiliary.empty()) {
-        RECT count = {rect.right - S(86), rect.top, rect.right - S(16),
-                      rect.bottom};
-        ui::Text(hdc, ui::Widen(widget.auxiliary), count, S(11),
-                 colors.secondary, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+        const std::wstring auxiliary = ui::Widen(widget.auxiliary);
+        const int badge_width =
+            std::max(S(46), std::min(S(116),
+                                     ui::TextWidth(hdc, auxiliary, S(10),
+                                                   FW_SEMIBOLD) +
+                                         S(18)));
+        RECT badge = {rect.right - pad_x - badge_width, rect.top + S(7),
+                      rect.right - pad_x, rect.top + S(27)};
+        const bool active = widget.check_state != 0 && !disabled;
+        const COLORREF badge_fill =
+            active ? colors.selected_fill : colors.preview_bg;
+        const COLORREF badge_border =
+            active ? colors.accent : colors.hairline;
+        const COLORREF badge_text =
+            disabled ? colors.disabled : (active ? colors.accent : colors.secondary);
+        ui::FillRoundRect(hdc, badge, S(10), badge_fill, badge_border, 1);
+        ui::Text(hdc, auxiliary, badge, S(10), badge_text,
+                 DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_SEMIBOLD);
+        content_right = badge.left - S(8);
       }
-      ui::Hairline(hdc, rect.left + S(16), rect.right - S(16), rect.bottom - 1,
-                   colors.hairline);
+      RECT title = {content_left, rect.top + S(5),
+                    std::max(content_left + S(36), content_right),
+                    rect.top + S(25)};
+      ui::Text(hdc, widget.label, title, S(13), text_color,
+               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS,
+               widget.label_weight);
+      if (!widget.sublabel.empty()) {
+        RECT sub = {content_left, rect.top + S(27), rect.right - pad_x,
+                    rect.bottom - S(5)};
+        if (sub.bottom > sub.top) {
+          ui::Text(hdc, widget.sublabel, sub, S(11),
+                   disabled ? colors.disabled : colors.secondary,
+                   DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS,
+                   FW_NORMAL);
+        }
+      }
       break;
     }
     case WidgetStyle::ThemeCard:
@@ -2008,6 +2046,11 @@ LRESULT SettingsWindowImpl::OnWindowMessage(UINT message, WPARAM wparam,
 LRESULT SettingsWindowImpl::OnContentMessage(UINT message, WPARAM wparam,
                                              LPARAM lparam) {
   switch (message) {
+    case WM_SIZE:
+      if (wparam != SIZE_MINIMIZED && hwnd_) {
+        PostMessageW(hwnd_, kMsgSettingsRelayout, 0, 0);
+      }
+      return 0;
     case WM_PAINT: {
       PAINTSTRUCT paint = {};
       HDC hdc = BeginPaint(content_hwnd_, &paint);
@@ -2099,8 +2142,16 @@ LRESULT SettingsWindowImpl::OnContentMessage(UINT message, WPARAM wparam,
 
 void SettingsWindowImpl::BuildCurrentPage() {
   const ui::UiColors colors = Colors();
-  const int logical_h = MulDiv(client_h_, 96, static_cast<int>(dpi_));
-  header_rect_ = {0, S(0), client_w_, S(kHeaderLogicalHeight)};
+  RECT content_client = {};
+  GetClientRect(content_hwnd_, &content_client);
+  const int content_pixel_width =
+      static_cast<int>(content_client.right - content_client.left);
+  const int logical_h = MulDiv(
+      static_cast<int>(content_client.bottom - content_client.top), 96,
+      static_cast<int>(dpi_));
+  const int logical_client_width =
+      MulDiv(content_pixel_width, 96, static_cast<int>(dpi_));
+  header_rect_ = {0, 0, content_pixel_width, S(kHeaderLogicalHeight)};
 
   const std::wstring title =
       route_ == SettingsRoute::Appearance
@@ -2128,16 +2179,16 @@ void SettingsWindowImpl::BuildCurrentPage() {
 
   Label(Tr(L"RimeFlow", L"行云笺"), {32, 58, 300, 76}, 11, colors.secondary,
         DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_NORMAL, false);
-  Line(0, client_w_, kHeaderLogicalHeight - 1, colors.hairline, false);
+  Line(0, logical_client_width, kHeaderLogicalHeight - 1, colors.hairline,
+       false);
 
   const int footer_top = logical_h - kFooterLogicalHeight;
-  const int logical_client_width =
-      MulDiv(client_w_, 96, static_cast<int>(dpi_));
-  Line(0, client_w_, footer_top, colors.hairline, false);
+  Line(0, logical_client_width, footer_top, colors.hairline, false);
   body_ops_.clear();
   int y = 10;
   const int content_x = 32;
-  const int content_width = std::max(S(360), client_w_ - S(64));
+  const int content_width =
+      std::max(S(360), content_pixel_width - S(64));
   // Page builders receive logical width; client width can be fractional at
   // high DPI, so convert after subtracting margins.
   const int logical_content_width =
@@ -2168,10 +2219,8 @@ void SettingsWindowImpl::BuildCurrentPage() {
   }
   content_height_ = S(y + 18);
   // Ensure the viewport is tall enough to scroll the full content.
-  RECT client = {};
-  GetClientRect(content_hwnd_, &client);
   const int viewport = std::max(
-      1, static_cast<int>(client.bottom) - S(kHeaderLogicalHeight) -
+      1, static_cast<int>(content_client.bottom) - S(kHeaderLogicalHeight) -
              S(kFooterLogicalHeight));
   if (content_height_ < viewport) {
     content_height_ = viewport;
@@ -2180,10 +2229,10 @@ void SettingsWindowImpl::BuildCurrentPage() {
   // Footer controls are created fixed so they stay reachable while content
   // scrolls. Page-specific footer content is filled by the page builders only
   // for the left/right text; buttons live here.
-  const RECT cancel_rect = {logical_client_width - 176, footer_top + 14,
-                            logical_client_width - 92, footer_top + 44};
-  const RECT apply_rect = {logical_client_width - 82, footer_top + 14,
-                           logical_client_width, footer_top + 44};
+  const RECT cancel_rect = {logical_client_width - 208, footer_top + 14,
+                            logical_client_width - 124, footer_top + 44};
+  const RECT apply_rect = {logical_client_width - 114, footer_top + 14,
+                           logical_client_width - 32, footer_top + 44};
   if (route_ == SettingsRoute::Appearance) {
     AddButton("appearance:restore",
               Tr(L"Restore defaults", L"恢复默认"), {32, footer_top + 12, 158, footer_top + 42},
@@ -2248,10 +2297,18 @@ void SettingsWindowImpl::BuildCurrentPage() {
         footer_status = Tr(L"Device unauthorized", L"设备未授权");
       } else if (last_sync_status_.device_id.empty()) {
         footer_status = Tr(L"Not paired", L"尚未配对设备");
+      } else if (!last_sync_status_.sync_clipboard) {
+        footer_status = Tr(L"Clipboard sync is off", L"剪贴板同步已关闭");
+      } else if (last_sync_status_.direct_peer_count > 0) {
+        footer_status = std::to_wstring(last_sync_status_.direct_peer_count) +
+                        Tr(L" devices · LAN direct", L" 台设备 · 局域网直连");
       } else if (last_sync_status_.phase == "ready") {
         footer_status =
             std::to_wstring(last_sync_status_.peer_count) +
             Tr(L" devices · connected", L" 台设备 · 已连接");
+      } else if (last_sync_status_.server_url.empty()) {
+        footer_status = Tr(L"Waiting for devices on the same Wi-Fi",
+                           L"等待同一 Wi-Fi 下的设备");
       } else {
         footer_status = Tr(L"Reconnecting…", L"正在重新连接…");
       }
@@ -2269,7 +2326,9 @@ void SettingsWindowImpl::BuildCurrentPage() {
                 {logical_client_width - 136, footer_top + 12,
                  logical_client_width - 32, footer_top + 42},
                 WidgetStyle::Link, Tr(L"⟳ Reconnect", L"⟳ 重新连接"), {}, false,
-                !sync_service_ || !sync_service_->IsCoreLoaded(), {}, true);
+                !sync_service_ || !sync_service_->IsCoreLoaded() ||
+                    !last_sync_status_.sync_clipboard,
+                {}, true);
     }
   }
 }

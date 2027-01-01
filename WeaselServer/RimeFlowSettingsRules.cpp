@@ -2,6 +2,13 @@
 
 #ifdef RIMEFLOW_BUILD
 
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+
 #include "RimeFlowSettingsInternal.h"
 
 #include <algorithm>
@@ -439,8 +446,7 @@ void SettingsWindowImpl::RemoveRule(const std::string& app_id) {
 
 void SettingsWindowImpl::BuildRulesPage(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width =
-      MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const int logical_client_width = x + width + 32;
   const bool english = English();
 
   AddButton("rules:add", Tr(L"Add application", L"添加应用"),

@@ -2,6 +2,13 @@
 
 #ifdef RIMEFLOW_BUILD
 
+#ifdef min
+#undef min
+#endif
+#ifdef max
+#undef max
+#endif
+
 #include "RimeFlowSettingsWebView.h"
 
 #include <objbase.h>

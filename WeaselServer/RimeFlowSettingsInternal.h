@@ -81,6 +81,8 @@ struct Widget {
   int check_state = 0;  // 0 unchecked, 1 checked, 2 mixed
   bool disabled = false;
   bool focused_border = false;
+  COLORREF surface = CLR_INVALID;
+  int label_weight = FW_NORMAL;
   std::vector<std::wstring> options;
 };
 

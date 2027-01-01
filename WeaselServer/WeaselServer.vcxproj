@@ -496,6 +496,7 @@
     <ClCompile Include="WeaselTrayIcon.cpp" />
     <ClCompile Include="RimeFlowSyncService.cpp" />
     <ClCompile Include="RimeFlowSyncDialogs.cpp" />
+    <ClCompile Include="qrcodegen.cpp" />
     <ClCompile Include="RimeFlowAppearanceSession.cpp" />
     <ClCompile Include="RimeFlowSettingsAppearance.cpp" />
     <ClCompile Include="RimeFlowSettingsClipboard.cpp" />
@@ -516,6 +517,7 @@
     <ClInclude Include="RimeFlowJson.h" />
     <ClInclude Include="RimeFlowSyncService.h" />
     <ClInclude Include="RimeFlowSyncDialogs.h" />
+    <ClInclude Include="qrcodegen.hpp" />
     <ClInclude Include="RimeFlowTrayMenu.h" />
     <ClInclude Include="RimeFlowWinHttp.h" />
     <ClInclude Include="RimeFlowAppearanceSession.h" />

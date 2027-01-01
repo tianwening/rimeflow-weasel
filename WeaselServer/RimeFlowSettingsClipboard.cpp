@@ -205,11 +205,25 @@ std::wstring SyncSummaryText(const SettingsWindowImpl* owner) {
   if (owner->last_sync_status_.device_id.empty()) {
     return owner->Tr(L"Not paired", L"尚未配对设备");
   }
-  if (owner->last_sync_status_.phase == "ready") {
-    return std::to_wstring(owner->last_sync_status_.peer_count) +
-           owner->Tr(L" devices · connected", L" 台设备 · 已连接");
+  if (!owner->last_sync_status_.sync_clipboard) {
+    return owner->Tr(L"Clipboard sync is off", L"剪贴板同步已关闭");
   }
-  return owner->Tr(L"Reconnecting…", L"正在重新连接…");
+  if (owner->last_sync_status_.direct_peer_count > 0) {
+    return std::to_wstring(owner->last_sync_status_.direct_peer_count) +
+           owner->Tr(L" devices · LAN direct", L" 台设备 · 局域网直连");
+  }
+  const bool relay_configured = !owner->last_sync_status_.server_url.empty();
+  if (relay_configured && owner->last_sync_status_.phase == "ready") {
+    return std::to_wstring(owner->last_sync_status_.peer_count) +
+           owner->Tr(L" devices · self-hosted relay",
+                     L" 台设备 · 已通过自建中继");
+  }
+  if (!relay_configured) {
+    return owner->Tr(L"Waiting for devices on the same Wi-Fi",
+                     L"等待同一 Wi-Fi 下的设备");
+  }
+  return owner->Tr(L"Waiting for LAN or self-hosted relay…",
+                   L"等待局域网直连或自建中继…");
 }
 
 }  // namespace
@@ -307,6 +321,12 @@ void SettingsWindowImpl::ToggleClipboardAutoWrite() {
 void SettingsWindowImpl::ReconnectClipboard() {
   if (!sync_service_) {
     clipboard_status_ = "同步服务不可用";
+    clipboard_status_error_ = true;
+    Relayout();
+    return;
+  }
+  if (!last_sync_status_.sync_clipboard) {
+    clipboard_status_ = "请先启用剪贴板同步";
     clipboard_status_error_ = true;
     Relayout();
     return;
@@ -577,8 +597,7 @@ void SettingsWindowImpl::HandleResetPairing(
 
 void SettingsWindowImpl::BuildClipboardPage(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width =
-      MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const int logical_client_width = x + width + 32;
 
   AddButton("clip:tab:history", Tr(L"History", L"历史记录"),
             {logical_client_width - 218, 22, logical_client_width - 124, 52},
@@ -657,8 +676,7 @@ void SettingsWindowImpl::BuildClipboardPage(int x, int width, int& y) {
 
 void SettingsWindowImpl::BuildDevicesPage(int x, int width, int& y) {
   const ui::UiColors colors = Colors();
-  const int logical_client_width =
-      MulDiv(client_w_, 96, static_cast<int>(dpi_));
+  const int logical_client_width = x + width + 32;
   const bool english = English();
   const bool core_ready =
       sync_service_ && last_sync_status_.core_loaded;
@@ -769,7 +787,8 @@ void SettingsWindowImpl::BuildDevicesPage(int x, int width, int& y) {
                   Tr(L"Revoke pairing", L"撤销配对"),
                   {x + width - 112, ry + 24, x + width - 16, ry + 54},
                   WidgetStyle::Link, Tr(L"Revoke pairing", L"撤销配对"), {},
-                  false, busy || !core_ready);
+                  false, busy || !core_ready ||
+                             last_sync_status_.server_url.empty());
       } else {
         Label(Tr(L"Revoked", L"已撤销"),
               {x + width - 104, ry + 26, x + width - 16, ry + 52}, 11,

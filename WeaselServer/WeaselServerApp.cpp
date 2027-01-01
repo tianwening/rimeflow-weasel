@@ -144,12 +144,17 @@ void WeaselServerApp::SetupMenuHandlers() {
   });
   m_server.AddMenuHandler(ID_RIMEFLOW_AUTO_WRITE_TOGGLE, [this] {
     const auto status = m_sync_service.GetStatus();
-    if (!status.core_loaded) {
+    if (!status.core_loaded || !status.sync_clipboard) {
       return false;
     }
     return m_sync_service.SetAutoWrite(!status.auto_write);
   });
   m_server.AddMenuHandler(ID_RIMEFLOW_SYNC_RECONNECT, [this] {
+    const auto status = m_sync_service.GetStatus();
+    if (!status.core_loaded || !status.sync_clipboard ||
+        status.fatal_auth_error) {
+      return false;
+    }
     m_sync_service.TriggerReconnect();
     return true;
   });

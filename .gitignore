@@ -32,6 +32,7 @@ compile_commands.json
 /include/glog
 /include/rime*.h
 !/include/RimeFlowAppRules.h
+!/include/RimeFlowVoiceContract.h
 /ipch
 env.bat
 weasel.props
